@@ -26,7 +26,8 @@ header h1 span{color:var(--acc)}
 label{font-size:13px;color:var(--muted);font-weight:500}
 .seg button{min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;font:inherit;font-weight:700;cursor:pointer;padding:0 14px}
 .seg button[aria-pressed=true]{background:var(--green);color:#fff;border-color:var(--green)}
-.seg{display:flex}.seg button{border-radius:0}.seg button:first-child{border-radius:12px 0 0 12px}.seg button:last-child{border-radius:0 12px 12px 0}
+.seg{display:flex;flex-wrap:nowrap}
+#pref{flex:1}#pref button{flex:1;padding:0 8px;font-size:15px}.seg button{border-radius:0}.seg button:first-child{border-radius:12px 0 0 12px}.seg button:last-child{border-radius:0 12px 12px 0}
 #pace{width:84px;height:44px;font:16px Archivo,system-ui;text-align:center;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
 .dists{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .dists button{min-height:60px;border:2px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:800 22px Archivo,system-ui;cursor:pointer}
@@ -71,11 +72,15 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
     <div class="seg" role="group" aria-label="Route type"><button id="tLoop" aria-pressed="true">Loop</button><button id="tOut" aria-pressed="false">Out &amp; back</button></div>
     <label for="pace" style="margin-left:auto">Pace /km</label><input id="pace" value="6:00" inputmode="numeric" aria-label="Pace in minutes per km">
   </div>
+  <div class="row">
+    <label id="prefL">Prefer</label>
+    <div class="seg" id="pref" role="group" aria-labelledby="prefL"><button data-p="parks">Parks &amp; paths</button><button data-p="streets">Streets</button><button data-p="any">Any way</button></div>
+  </div>
   <div id="dists" class="dists" role="group" aria-label="Distance"></div>
   <p id="status" role="status">Pick a distance to get 3 routes. Tap the map to start somewhere else.</p>
   <div id="list"></div>
   <button id="again" hidden>Show 3 other routes</button>
-  <p class="foot">Map data and place search © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (search by Nominatim or <a href="https://photon.komoot.io">Photon</a>). Routing by <a href="https://routing.openstreetmap.de/about.html">FOSSGIS OSRM</a> (foot profile). Something wrong on the map? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>. Routes are suggestions: check traffic and safety as you run.</p>
+  <p class="foot">Map data and place search © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (search by Nominatim or <a href="https://photon.komoot.io">Photon</a>). Walking routes by FOSSGIS <a href="https://routing.openstreetmap.de/about.html">OSRM</a> and <a href="https://valhalla.github.io/valhalla/">Valhalla</a>. Something wrong on the map? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>. Routes are suggestions: check traffic and safety as you run.</p>
 </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -107,11 +112,37 @@ async function route(pts){
   const j=await res.json(); if(j.code!=='Ok'||!j.routes?.length) throw new Error(j.message||'No route found');
   return {km:j.routes[0].distance/1000,coords:j.routes[0].geometry.coordinates};
 }
+// Valhalla (FOSSGIS) walking routes, tuned by preference. "Any way" uses OSRM above.
+const VALHALLA='https://valhalla1.openstreetmap.de/route';
+const PREFS={
+  parks:{walkway_factor:0.3,use_tracks:1,use_living_streets:0.8,sidewalk_factor:1.3,service_factor:1.5,use_hills:0.6},
+  streets:{walkway_factor:3,use_tracks:0,use_living_streets:1,sidewalk_factor:0.8,alley_factor:1.5}
+};
+function decode6(str){const out=[];let i=0,lat=0,lng=0;
+  while(i<str.length){for(const k of [0,1]){let r=0,sh=0,b;do{b=str.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);const d=(r&1)?~(r>>1):(r>>1);if(k===0)lat+=d;else lng+=d;}
+    out.push([lng/1e6,lat/1e6]);}
+  return out;}
+async function valhalla(pts,pref,type){
+  const wait=1100-(Date.now()-last); if(wait>0) await sleep(wait); last=Date.now();
+  const locations=pts.map((p,i)=>({lat:+p[0].toFixed(6),lon:+p[1].toFixed(6),type:(type==='loop'&&i>0&&i<pts.length-1)?'through':'break'}));
+  const body={locations,costing:'pedestrian',costing_options:{pedestrian:PREFS[pref]},directions_options:{units:'kilometers'}};
+  const res=await fetch(VALHALLA+'?json='+encodeURIComponent(JSON.stringify(body)));
+  const j=await res.json().catch(()=>({}));
+  if(!res.ok||!j.trip) throw new Error(j.error||('Routing server answered '+res.status));
+  let coords=[];for(const leg of j.trip.legs) coords=coords.concat(decode6(leg.shape));
+  return {km:j.trip.summary.length,coords};
+}
+let prefFailed=false;
+async function routeBy(pts,pref,type){
+  if(pref==='any'||prefFailed) return route(pts);
+  try{return await valhalla(pts,pref,type);}
+  catch(err){if(err instanceof TypeError){prefFailed=true;return route(pts);} throw err;}
+}
 // Try a shape, then rescale it once or twice to land near the target distance.
-async function findOne(start,target,type,b){
+async function findOne(start,target,type,b,pref){
   let r=type==='loop'?target/(2*Math.PI*1.25):target/2/1.2, best=null;
   for(let i=0;i<3;i++){
-    const got=await route(type==='loop'?loopPts(start,r,b):outPts(start,r,b));
+    const got=await routeBy(type==='loop'?loopPts(start,r,b):outPts(start,r,b),pref,type);
     if(!best||Math.abs(got.km-target)<Math.abs(best.km-target)) best=got;
     if(Math.abs(got.km-target)/target<0.05) break;
     r*=target/got.km;
@@ -183,9 +214,12 @@ function syncDists(){for(const c of $('dists').children) c.setAttribute('aria-pr
 $('dists').onclick=e=>{const b=e.target.closest('button');if(!b)return;km=+b.dataset.k;store.set('km',String(km));syncDists();find(false);};
 $('again').onclick=()=>find(true);
 $('pace').onchange=()=>{store.set('pace',$('pace').value);if(results.length)draw();};
+let pref=store.get('pref','parks');
+function setPref(p){pref=p;store.set('pref',p);for(const b of $('pref').children) b.setAttribute('aria-pressed',String(b.dataset.p===p));}
+$('pref').onclick=e=>{const b=e.target.closest('button');if(!b)return;setPref(b.dataset.p);if(km)find(false);};
 function setType(t){type=t;store.set('type',t);$('tLoop').setAttribute('aria-pressed',t==='loop');$('tOut').setAttribute('aria-pressed',t==='out');}
 $('tLoop').onclick=()=>{setType('loop');if(km)find(false);};$('tOut').onclick=()=>{setType('out');if(km)find(false);};
-setType(type);syncDists();
+setType(type);setPref(pref);syncDists();
 
 function paceMin(){const m=/^(\d{1,2})(?::(\d{1,2}))?$/.exec($('pace').value.trim());return m?(+m[1])+(+(m[2]||0))/60:6;}
 function fmtTime(min){const h=Math.floor(min/60),m=Math.round(min%60);return h?`${h} h ${m} min`:`${m} min`;}
@@ -220,14 +254,14 @@ const cache=new Map();let run=0;
 async function find(fresh){
   if(!km) return;
   if(!start){$('status').textContent='Set a start first: allow location, or tap the map.';return;}
-  const key=start.join(',')+'|'+type+'|'+km, my=++run;
+  const key=start.join(',')+'|'+type+'|'+pref+'|'+km, my=++run;
   clearRoutes();
   if(!fresh&&cache.has(key)){results=cache.get(key).slice();sel=0;draw();fit();done();return;}
   const base=Math.random()*360;
   for(let i=0;i<3;i++){
     if(my!==run) return;
     $('status').textContent=`Finding ${km} km route ${i+1} of 3…`;
-    try{const r=await findOne(start,km,type,base+i*120);if(my!==run)return;results.push(r);sel=0;draw();}
+    try{const r=await findOne(start,km,type,base+i*120,pref);if(my!==run)return;results.push(r);sel=0;draw();}
     catch(err){if(my===run)$('status').textContent='Problem: '+err.message;}
   }
   if(my!==run) return;
@@ -236,7 +270,7 @@ async function find(fresh){
   else $('status').textContent='No routes found here. Try another distance or start.';
 }
 function fit(){if(lines.length)map.fitBounds(L.featureGroup(lines).getBounds(),{padding:[30,30]});}
-function done(){$('again').hidden=false;$('status').textContent=`${results.length} routes of about ${km} km. Tap one to focus it.`;}
+function done(){$('again').hidden=false;$('status').textContent=`${results.length} routes of about ${km} km`+(pref!=='any'&&prefFailed?' (your preference could not be applied, so these are the most direct ways)':'')+'. Tap one to focus it.';}
 
 locate();
 }
