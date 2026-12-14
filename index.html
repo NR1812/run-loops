@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Run loops</title>
+<meta name="theme-color" content="#0f3d2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f4,#0d1512);--card:light-dark(#fff,#16211d);--ink:light-dark(#122019,#e8efe9);--muted:light-dark(#5d6b63,#9db0a5);--line:light-dark(#dfe5df,#26342e);--green:#0f3d2e;--acc:#ff6a2b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{background:var(--green);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.01em}
+header h1 span{color:var(--acc)}
+#map{flex:1 1 auto;min-height:220px}
+#locate{position:absolute;right:12px;top:12px;z-index:500;width:44px;height:44px;border-radius:50%;border:0;background:var(--card);color:var(--ink);box-shadow:0 2px 10px #0004;font-size:20px;cursor:pointer}
+.mapwrap{position:relative;flex:1 1 auto;display:flex}
+.panel{background:var(--card);border-top:1px solid var(--line);padding:14px 16px calc(14px + env(safe-area-inset-bottom));max-height:58vh;overflow-y:auto}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+label{font-size:13px;color:var(--muted);font-weight:500}
+.seg button{min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;font:inherit;font-weight:700;cursor:pointer;padding:0 14px}
+.seg button[aria-pressed=true]{background:var(--green);color:#fff;border-color:var(--green)}
+.seg{display:flex}.seg button{border-radius:0}.seg button:first-child{border-radius:12px 0 0 12px}.seg button:last-child{border-radius:0 12px 12px 0}
+#pace{width:84px;height:44px;font:16px Archivo,system-ui;text-align:center;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+.dists{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.dists button{min-height:60px;border:2px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:800 22px Archivo,system-ui;cursor:pointer}
+.dists button small{display:block;font-size:13px;font-weight:500;color:var(--muted)}
+.dists button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.dists button[aria-pressed=true] small{color:#fff}
+#again{width:100%;min-height:48px;margin-top:10px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:700 16px Archivo,system-ui;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#status{font-size:14px;color:var(--muted);margin:8px 0 0;min-height:20px}
+#list{display:grid;gap:8px;margin-top:10px}
+.res{display:flex;align-items:center;gap:12px;padding:10px 12px;border:2px solid var(--line);border-radius:14px;cursor:pointer;background:var(--bg)}
+.res.on{border-color:var(--acc)}
+.dot{width:14px;height:14px;border-radius:50%;flex:none}
+.res b{font-size:20px;font-weight:800}
+.res .meta{flex:1;font-size:14px;color:var(--muted)}
+.res button{min-height:40px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;font:700 14px Archivo,system-ui;padding:0 12px;cursor:pointer}
+.foot{font-size:13px;color:var(--muted);margin-top:12px}
+.foot a{color:inherit}
+@media(min-width:900px){body{flex-direction:column}.main{display:flex;flex:1}.panel{width:380px;max-height:none;border-top:0;border-left:1px solid var(--line);order:2}.mapwrap{order:1}}
+.main{flex:1;display:flex;flex-direction:column;min-height:0}
+</style>
+</head>
+<body>
+<header><h1>Run <span>loops</span></h1><label id="where">Finding you…</label></header>
+<div class="main">
+<div class="mapwrap"><div id="map"></div><button id="locate" aria-label="Use my location" title="Use my location">◎</button></div>
+<div class="panel">
+  <div class="row">
+    <div class="seg" role="group" aria-label="Route type"><button id="tLoop" aria-pressed="true">Loop</button><button id="tOut" aria-pressed="false">Out &amp; back</button></div>
+    <label for="pace" style="margin-left:auto">Pace /km</label><input id="pace" value="6:00" inputmode="numeric" aria-label="Pace in minutes per km">
+  </div>
+  <div id="dists" class="dists" role="group" aria-label="Distance"></div>
+  <p id="status" role="status">Pick a distance to get 3 routes. Tap the map to start somewhere else.</p>
+  <div id="list"></div>
+  <button id="again" hidden>Show 3 other routes</button>
+  <p class="foot">Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Routing by <a href="https://routing.openstreetmap.de/about.html">FOSSGIS OSRM</a> (foot profile). Something wrong on the map? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>. Routes are suggestions: check traffic and safety as you run.</p>
+</div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const OSRM='https://routing.openstreetmap.de/routed-foot/route/v1/driving/';
+const COLORS=['#ff6a2b','#2f7cf6','#a646d9'];
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{return localStorage.getItem(k)??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+// ---- geometry ----
+const rad=d=>d*Math.PI/180, deg=r=>r*180/Math.PI;
+function dest(lat,lng,km,b){const d=km/6371,p1=rad(lat),l1=rad(lng),br=rad(b);
+  const p2=Math.asin(Math.sin(p1)*Math.cos(d)+Math.cos(p1)*Math.sin(d)*Math.cos(br));
+  const l2=l1+Math.atan2(Math.sin(br)*Math.sin(d)*Math.cos(p1),Math.cos(d)-Math.sin(p1)*Math.sin(p2));
+  return [deg(p2),((deg(l2)+540)%360)-180];}
+// Loop: a circle of radius r that passes through the start, with 3 waypoints around it.
+function loopPts(s,r,b){const c=dest(s[0],s[1],r,b),back=(b+180)%360;
+  return [s,dest(c[0],c[1],r,back+90),dest(c[0],c[1],r,b),dest(c[0],c[1],r,back-90),s];}
+function outPts(s,r,b){return [s,dest(s[0],s[1],r,b),s];}
+
+// ---- routing (FOSSGIS asks for at most 1 request a second) ----
+let last=0;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function route(pts){
+  const wait=1100-(Date.now()-last); if(wait>0) await sleep(wait); last=Date.now();
+  const coords=pts.map(p=>p[1].toFixed(6)+','+p[0].toFixed(6)).join(';');
+  const res=await fetch(OSRM+coords+'?overview=full&geometries=geojson');
+  if(!res.ok) throw new Error('Routing server answered '+res.status);
+  const j=await res.json(); if(j.code!=='Ok'||!j.routes?.length) throw new Error(j.message||'No route found');
+  return {km:j.routes[0].distance/1000,coords:j.routes[0].geometry.coordinates};
+}
+// Try a shape, then rescale it once or twice to land near the target distance.
+async function findOne(start,target,type,b){
+  let r=type==='loop'?target/(2*Math.PI*1.25):target/2/1.2, best=null;
+  for(let i=0;i<3;i++){
+    const got=await route(type==='loop'?loopPts(start,r,b):outPts(start,r,b));
+    if(!best||Math.abs(got.km-target)<Math.abs(best.km-target)) best=got;
+    if(Math.abs(got.km-target)/target<0.05) break;
+    r*=target/got.km;
+  }
+  return best;
+}
+
+// ---- map ----
+const map=L.map('map',{zoomControl:false}).setView([31.5,34.9],7);
+L.control.zoom({position:'bottomright'}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+let start=null,startMark=null,lines=[],results=[],sel=0;
+function setStart(ll,label){start=ll;
+  if(startMark) startMark.setLatLng(ll); else startMark=L.circleMarker(ll,{radius:9,color:'#fff',weight:3,fillColor:'#0f3d2e',fillOpacity:1}).addTo(map);
+  $('where').textContent=label; }
+map.on('click',e=>{setStart([e.latlng.lat,e.latlng.lng],'Start set on map');run++;clearRoutes();if(km)find(false);});
+function locate(){
+  if(!navigator.geolocation){$('where').textContent='Location not available';return;}
+  $('where').textContent='Finding you…';
+  navigator.geolocation.getCurrentPosition(p=>{const ll=[p.coords.latitude,p.coords.longitude];setStart(ll,'Starting from you');map.setView(ll,15);run++;clearRoutes();if(km)find(false);},
+    ()=>{$('where').textContent='Tap the map to set a start';},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});
+}
+$('locate').onclick=locate;
+
+// ---- controls ----
+const DISTS=[3,5,8,10];
+let type=store.get('type','loop'), km=+store.get('km','0')||0; if(!DISTS.includes(km)) km=0;
+$('pace').value=store.get('pace','6:00');
+$('dists').innerHTML=DISTS.map(k=>`<button data-k="${k}" aria-pressed="false">${k}<small>km</small></button>`).join('');
+function syncDists(){for(const c of $('dists').children) c.setAttribute('aria-pressed',String(+c.dataset.k===km));}
+$('dists').onclick=e=>{const b=e.target.closest('button');if(!b)return;km=+b.dataset.k;store.set('km',String(km));syncDists();find(false);};
+$('again').onclick=()=>find(true);
+$('pace').onchange=()=>{store.set('pace',$('pace').value);if(results.length)draw();};
+function setType(t){type=t;store.set('type',t);$('tLoop').setAttribute('aria-pressed',t==='loop');$('tOut').setAttribute('aria-pressed',t==='out');}
+$('tLoop').onclick=()=>{setType('loop');if(km)find(false);};$('tOut').onclick=()=>{setType('out');if(km)find(false);};
+setType(type);syncDists();
+
+function paceMin(){const m=/^(\d{1,2})(?::(\d{1,2}))?$/.exec($('pace').value.trim());return m?(+m[1])+(+(m[2]||0))/60:6;}
+function fmtTime(min){const h=Math.floor(min/60),m=Math.round(min%60);return h?`${h} h ${m} min`:`${m} min`;}
+function clearRoutes(){lines.forEach(l=>l.remove());lines=[];results=[];$('list').innerHTML='';$('again').hidden=true;}
+
+function draw(){
+  lines.forEach(l=>l.remove());
+  lines=results.map((r,i)=>L.polyline(r.coords.map(c=>[c[1],c[0]]),{color:COLORS[i],weight:i===sel?6:4,opacity:i===sel?1:.45}).addTo(map));
+  lines[sel]?.bringToFront();
+  const pace=paceMin();
+  $('list').innerHTML=results.map((r,i)=>`<div class="res${i===sel?' on':''}" data-i="${i}" role="button" tabindex="0">
+    <span class="dot" style="background:${COLORS[i]}"></span><b>${r.km.toFixed(1)} km</b>
+    <span class="meta">about ${fmtTime(r.km*pace)}</span><button data-gpx="${i}">GPX</button></div>`).join('');
+}
+$('list').onclick=e=>{
+  const g=e.target.dataset?.gpx; if(g!==undefined){gpx(results[+g],+g);return;}
+  const row=e.target.closest('.res'); if(!row) return; sel=+row.dataset.i; draw(); map.fitBounds(lines[sel].getBounds(),{padding:[30,30]});
+};
+$('list').onkeydown=e=>{if(e.key==='Enter'&&e.target.classList.contains('res')) e.target.click();};
+
+function gpx(r,i){
+  const pts=r.coords.map(([lng,lat])=>`<trkpt lat="${lat.toFixed(6)}" lon="${lng.toFixed(6)}"></trkpt>`).join('\n');
+  const name=`Run loop ${r.km.toFixed(1)} km`;
+  const xml=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Run loops" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${name}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([xml],{type:'application/gpx+xml'}));
+  a.download=`run-${r.km.toFixed(1)}km-${i+1}.gpx`;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+}
+
+// Routes are kept per start, type and distance, so switching back is instant.
+const cache=new Map();let run=0;
+async function find(fresh){
+  if(!km) return;
+  if(!start){$('status').textContent='Set a start first: allow location, or tap the map.';return;}
+  const key=start.join(',')+'|'+type+'|'+km, my=++run;
+  clearRoutes();
+  if(!fresh&&cache.has(key)){results=cache.get(key).slice();sel=0;draw();fit();done();return;}
+  const base=Math.random()*360;
+  for(let i=0;i<3;i++){
+    if(my!==run) return;
+    $('status').textContent=`Finding ${km} km route ${i+1} of 3…`;
+    try{const r=await findOne(start,km,type,base+i*120);if(my!==run)return;results.push(r);sel=0;draw();}
+    catch(err){if(my===run)$('status').textContent='Problem: '+err.message;}
+  }
+  if(my!==run) return;
+  results.sort((a,b)=>Math.abs(a.km-km)-Math.abs(b.km-km));sel=0;
+  if(results.length){cache.set(key,results.slice());draw();fit();done();}
+  else $('status').textContent='No routes found here. Try another distance or start.';
+}
+function fit(){if(lines.length)map.fitBounds(L.featureGroup(lines).getBounds(),{padding:[30,30]});}
+function done(){$('again').hidden=false;$('status').textContent=`${results.length} routes of about ${km} km. Tap one to focus it.`;}
+
+locate();
+}
+</script>
+</body>
+</html>

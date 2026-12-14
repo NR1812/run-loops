@@ -1,1 +1,12 @@
-# run-loops
+# Run loops
+
+A small web app that suggests running routes near you.
+
+- Pick a distance (3, 5, 8 or 10 km) and get 3 route options.
+- Choose loops that come back to where you started, or out-and-back routes.
+- See the estimated time at your pace, and save any route as a GPX file for your watch.
+- Uses your location, or tap the map to start somewhere else.
+
+Open it at https://nr1812.github.io/run-loops/ (GitHub Pages). On iPhone, use Share > Add to Home Screen.
+
+Map data © OpenStreetMap contributors. Walking routes from the FOSSGIS OSRM server (routing.openstreetmap.de), which asks for at most one request a second; the app keeps to that.
