@@ -62,7 +62,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 @media(min-width:900px){.main{flex-direction:row}.panel{width:390px;max-height:none;border-top:0;border-right:1px solid var(--line)}.mapwrap{order:2;min-height:0}}
 #go{width:100%;min-height:56px;margin-top:10px;border:0;border-radius:14px;background:var(--green);color:#fff;font:800 18px Archivo,system-ui;cursor:pointer}
 #runbox{position:fixed;left:0;right:0;bottom:0;z-index:2000;background:var(--card);border-top:1px solid var(--line);box-shadow:0 -6px 24px rgba(0,0,0,.18);padding:14px 16px calc(14px + env(safe-area-inset-bottom))}
-#runbox[hidden]{display:none}
+#runbox[hidden],#stop[hidden]{display:none}
 #runbox .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
 #runbox .stats b{display:block;font:800 30px Archivo,system-ui;font-variant-numeric:tabular-nums}
 #runbox .stats span{font-size:13px;color:var(--muted)}
@@ -560,8 +560,8 @@ $('stop').onclick=()=>{
   $('runmsg').className='';
   $('runmsg').textContent=`Done: ${runS.km.toFixed(2)} km in ${fmtClock(sec)}`+(runS.km>0.05?`, ${fmtPace(sec/60/runS.km)} per km.`:'.');
   say('Run finished');
-  try{const h=JSON.parse(store.get('runs','[]'));h.unshift({at:new Date().toISOString(),km:+runS.km.toFixed(2),sec:Math.round(sec)});store.set('runs',JSON.stringify(h.slice(0,50)));}catch(e){}
-  $('pause').textContent='Close';$('stop').textContent=runS.track.length>1?'Save GPX':'Close';
+  if(runS.km>=0.01) try{const h=JSON.parse(store.get('runs','[]'));h.unshift({at:new Date().toISOString(),km:+runS.km.toFixed(2),sec:Math.round(sec)});store.set('runs',JSON.stringify(h.slice(0,50)));}catch(e){}
+  $('pause').textContent='Close';$('stop').textContent='Save GPX';$('stop').hidden=runS.track.length<=1;
 };
 function saveRun(){
   if(runS.track.length<=1){closeRun();return;}
@@ -575,7 +575,7 @@ function closeRun(){
   if(!runS) return;
   if(!runS.done){navigator.geolocation.clearWatch(runS.watch);clearInterval(runS.timer);try{runS.lock&&runS.lock.release();}catch(e){}}
   runS.line&&runS.line.remove();runS.dot&&runS.dot.remove();runS=null;
-  $('runbox').hidden=true;document.body.classList.remove('running');setTimeout(()=>{map.invalidateSize();fit();},50);
+  $('runbox').hidden=true;$('stop').hidden=false;document.body.classList.remove('running');setTimeout(()=>{map.invalidateSize();fit();},50);
 }
 $('go').onclick=startRun;
 
