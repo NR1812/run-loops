@@ -60,12 +60,30 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 .foot a{color:inherit}
 .main{flex:1;display:flex;flex-direction:column;min-height:0}
 @media(min-width:900px){.main{flex-direction:row}.panel{width:390px;max-height:none;border-top:0;border-right:1px solid var(--line)}.mapwrap{order:2;min-height:0}}
+#go{width:100%;min-height:56px;margin-top:10px;border:0;border-radius:14px;background:var(--green);color:#fff;font:800 18px Archivo,system-ui;cursor:pointer}
+#runbox{position:fixed;left:0;right:0;bottom:0;z-index:2000;background:var(--card);border-top:1px solid var(--line);box-shadow:0 -6px 24px rgba(0,0,0,.18);padding:14px 16px calc(14px + env(safe-area-inset-bottom))}
+#runbox[hidden]{display:none}
+#runbox .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+#runbox .stats b{display:block;font:800 30px Archivo,system-ui;font-variant-numeric:tabular-nums}
+#runbox .stats span{font-size:13px;color:var(--muted)}
+#runmsg{font-size:14px;margin:10px 0;min-height:20px;text-align:center;color:var(--muted)}
+#runmsg.warn{color:light-dark(#a34a00,#ffb070);font-weight:700}
+#runbox .btns{display:flex;gap:8px}
+#runbox .btns button{flex:1;min-height:52px;border-radius:14px;font:800 17px Archivo,system-ui;cursor:pointer;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+#runbox .btns #stop{background:var(--acc);border-color:var(--acc);color:#fff}
+body.running .panel,body.running #locate{display:none}
+body.running .mapwrap{min-height:0;padding-bottom:230px}
 </style>
 </head>
 <body>
 <header><h1>Run <span>loops</span></h1><label id="where">Finding you…</label></header>
 <div class="main">
 <div class="mapwrap"><div id="map"></div><button id="locate" aria-label="Use my location" title="Use my location">◎</button></div>
+<div id="runbox" hidden role="region" aria-label="Live run">
+  <div class="stats"><div><b id="rDist">0.00</b><span>km</span></div><div><b id="rTime">0:00</b><span>time</span></div><div><b id="rPace">–</b><span>pace /km</span></div></div>
+  <p id="runmsg" role="status">Waiting for GPS…</p>
+  <div class="btns"><button id="pause">Pause</button><button id="stop">Finish</button></div>
+</div>
 <div class="panel">
   <form id="search" role="search" autocomplete="off">
     <input id="q" type="search" enterkeyhint="search" placeholder="Search a place to start from" aria-label="Search a place to start from">
@@ -87,6 +105,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
   <div id="dists" class="dists" role="group" aria-label="Distance"></div>
   <p id="status" role="status">Pick a distance or a time to get 3 routes. Tap the map to start somewhere else.</p>
   <div id="list"></div>
+  <button id="go" hidden>Start run</button>
   <button id="again" hidden>Show 3 other routes</button>
   <p class="foot">Map data and place search © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (search by Nominatim or <a href="https://photon.komoot.io">Photon</a>). Walking routes by FOSSGIS <a href="https://routing.openstreetmap.de/about.html">OSRM</a> and <a href="https://valhalla.github.io/valhalla/">Valhalla</a>. Parks found with the <a href="https://wiki.openstreetmap.org/wiki/Overpass_API">Overpass API</a>. Route checks are from the map, not from someone who ran there. Something wrong on the map? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>. Routes are suggestions: check traffic and safety as you run.</p>
 </div>
@@ -302,7 +321,7 @@ let start=null,startMark=null,lines=[],results=[],sel=0,spots=[];
 function setStart(ll,label){start=ll;
   if(startMark) startMark.setLatLng(ll); else startMark=L.circleMarker(ll,{radius:9,color:'#fff',weight:3,fillColor:'#0f3d2e',fillOpacity:1}).addTo(map);
   $('where').textContent=label; }
-map.on('click',e=>{setStart([e.latlng.lat,e.latlng.lng],'Start set on map');run++;clearRoutes();if(chosen())find(false);});
+map.on('click',e=>{if(runS)return;setStart([e.latlng.lat,e.latlng.lng],'Start set on map');run++;clearRoutes();if(chosen())find(false);});
 function locate(){
   if(!navigator.geolocation){$('where').textContent='Location not available';return;}
   $('where').textContent='Finding you…';
@@ -382,12 +401,13 @@ setType(type);setPref(pref);renderDists();
 
 function paceMin(){const m=/^(\d{1,2})(?::(\d{1,2}))?$/.exec($('pace').value.trim());return m?(+m[1])+(+(m[2]||0))/60:6;}
 function fmtTime(min){const h=Math.floor(min/60),m=Math.round(min%60);return h?`${h} h ${m} min`:`${m} min`;}
-function clearRoutes(){lines.forEach(l=>l.remove());lines=[];spots.forEach(m=>m.remove());spots=[];results=[];$('list').innerHTML='';$('again').hidden=true;}
+function clearRoutes(){$('go').hidden=true;lines.forEach(l=>l.remove());lines=[];spots.forEach(m=>m.remove());spots=[];results=[];$('list').innerHTML='';$('again').hidden=true;}
 
 function draw(){
   lines.forEach(l=>l.remove());
   lines=results.map((r,i)=>L.polyline(r.coords.map(c=>[c[1],c[0]]),{color:COLORS[i],weight:i===sel?6:4,opacity:i===sel?1:.45}).addTo(map));
   lines[sel]?.bringToFront();
+  if(results[sel]){$('go').hidden=false;$('go').textContent=`Start run: ${results[sel].km.toFixed(1)} km`;}
   spots.forEach(m=>m.remove());
   const SPOT={stairs:'Stairs',busy:'Busy road, no sidewalk on the map',hard:'Hard or closed stretch'};
   spots=(results[sel]?.check?.spots||[]).map(sp=>L.circleMarker(sp.ll,{radius:8,color:'#fff',weight:2,fillColor:sp.kind==='stairs'?'#e0a400':'#d93025',fillOpacity:1})
@@ -462,6 +482,102 @@ function done(){$('again').hidden=false;
     +(off?(pref==='any'?' Some run longer or shorter here.':' Few good ways here, so some run longer or shorter. Any way gets closer to what you picked.'):'')
     +(pref==='parks'&&type==='loop'&&parkNote?' '+parkNote:'')
     +(results.some(r=>r.check&&!r.check.clear)?' Tap a red or yellow dot on the map to see the spot.':'');}
+
+
+// ---- live run: follow the chosen route with GPS ----
+let runS=null;
+function fmtClock(sec){sec=Math.max(0,Math.round(sec));const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');}
+function fmtPace(minPerKm){if(!isFinite(minPerKm)||minPerKm<=0||minPerKm>30)return '–';const m=Math.floor(minPerKm),x=Math.round((minPerKm-m)*60);return x===60?`${m+1}:00`:`${m}:${String(x).padStart(2,'0')}`;}
+// distance in km from a point to the route line, and how far along the route that is
+function nearRoute(p,coords){let best=1e9,along=0,acc=0;
+  for(let i=1;i<coords.length;i++){const a=[coords[i-1][1],coords[i-1][0]],b=[coords[i][1],coords[i][0]],seg=kmBetween(a,b);
+    const ax=kmBetween(a,p),bx=kmBetween(b,p);let d,t;
+    if(seg<1e-6){d=ax;t=0;}else{t=Math.max(0,Math.min(1,(ax*ax-bx*bx+seg*seg)/(2*seg*seg)));d=Math.sqrt(Math.max(0,ax*ax-(t*seg)*(t*seg)));}
+    if(d<best){best=d;along=acc+t*seg;} acc+=seg;}
+  return {off:best,along,total:acc};}
+function say(t){try{if(runS&&runS.voice&&'speechSynthesis' in window){const u=new SpeechSynthesisUtterance(t);speechSynthesis.speak(u);}}catch(e){}}
+async function keepAwake(){try{if('wakeLock' in navigator&&document.visibilityState==='visible') runS.lock=await navigator.wakeLock.request('screen');}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(runS&&!runS.done&&document.visibilityState==='visible')keepAwake();});
+function runTick(){
+  if(!runS) return;
+  const now=Date.now(), sec=(runS.paused?runS.moving:runS.moving+(now-runS.since))/1000;
+  $('rDist').textContent=runS.km.toFixed(2);
+  $('rTime').textContent=fmtClock(sec);
+  $('rPace').textContent=runS.km>0.05?fmtPace(sec/60/runS.km):'–';
+  return sec;
+}
+function startRun(){
+  const r=results[sel]; if(!r) return;
+  if(!navigator.geolocation){alert('This phone does not share its location with the page, so live running cannot start.');return;}
+  runS={route:r,km:0,moving:0,since:Date.now(),paused:false,track:[],last:null,offCount:0,nextKm:1,voice:true,done:false};
+  document.body.classList.add('running');$('runbox').hidden=false;$('pause').textContent='Pause';$('stop').textContent='Finish';
+  $('runmsg').className='';$('runmsg').textContent='Waiting for GPS…';
+  setTimeout(()=>map.invalidateSize(),50);
+  runS.line=L.polyline([],{color:'#0f3d2e',weight:5}).addTo(map);
+  runS.dot=null;
+  keepAwake(); say('Run started');
+  runS.timer=setInterval(runTick,1000);
+  runS.watch=navigator.geolocation.watchPosition(onFix,err=>{
+    $('runmsg').className='warn';
+    $('runmsg').textContent=err.code===1?'Location is off for this page. Allow location for this site in your phone settings, then start again.':'No GPS signal right now. Keep the page open.';
+  },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+}
+function onFix(pos){
+  if(!runS||runS.done) return;
+  const c=pos.coords, p=[c.latitude,c.longitude], t=pos.timestamp||Date.now();
+  if(!runS.dot) runS.dot=L.circleMarker(p,{radius:9,color:'#fff',weight:3,fillColor:'#2f7cf6',fillOpacity:1}).addTo(map); else runS.dot.setLatLng(p);
+  map.setView(p,Math.max(map.getZoom(),16),{animate:true});
+  if(c.accuracy>35){$('runmsg').className='';$('runmsg').textContent='GPS is weak here, waiting for a better signal…';return;}
+  if(runS.paused) {runS.last=null;return;}
+  if(runS.last){
+    const d=kmBetween(runS.last.p,p), dt=(t-runS.last.t)/1000;
+    if(dt>0&&d*1000/dt>8) return;          // a jump faster than a sprint is GPS noise
+    if(d*1000<Math.max(3,c.accuracy/4)) return; // standing still: ignore jitter
+    runS.km+=d;
+  }
+  runS.last={p,t};runS.track.push([p[1],p[0],t]);runS.line.addLatLng(p);
+  const n=nearRoute(p,runS.route.coords);
+  if(n.off>0.05){runS.offCount++;}else runS.offCount=0;
+  if(runS.offCount>=3){$('runmsg').className='warn';$('runmsg').textContent=`You are off the route, about ${Math.round(n.off*1000)} m from it.`;if(runS.offCount===3){say('You are off the route');try{navigator.vibrate&&navigator.vibrate(400);}catch(e){}}}
+  else{$('runmsg').className='';const left=Math.max(0,runS.route.km-runS.km);$('runmsg').textContent=left>0.05?`${left.toFixed(1)} km to go on this route`:'You have run the whole route. Tap Finish when you stop.';}
+  if(runS.km>=runS.nextKm){const sec=runTick();say(`${runS.nextKm} kilometer${runS.nextKm>1?'s':''}. Pace ${fmtPace(sec/60/runS.km).replace(':',' ')}`);runS.nextKm++;}
+  runTick();
+}
+$('pause').onclick=()=>{
+  if(!runS) return;
+  if(runS.done){closeRun();return;}
+  if(runS.paused){runS.paused=false;runS.since=Date.now();$('pause').textContent='Pause';$('runmsg').textContent='Running';say('Resumed');}
+  else{runS.moving+=Date.now()-runS.since;runS.paused=true;$('pause').textContent='Resume';$('runmsg').className='';$('runmsg').textContent='Paused';say('Paused');}
+};
+$('stop').onclick=()=>{
+  if(!runS) return;
+  if(runS.done){saveRun();return;}
+  if(!runS.paused) runS.moving+=Date.now()-runS.since;
+  runS.paused=true;runS.done=true;
+  navigator.geolocation.clearWatch(runS.watch);clearInterval(runS.timer);try{runS.lock&&runS.lock.release();}catch(e){}
+  const sec=runS.moving/1000;
+  runTick();
+  $('runmsg').className='';
+  $('runmsg').textContent=`Done: ${runS.km.toFixed(2)} km in ${fmtClock(sec)}`+(runS.km>0.05?`, ${fmtPace(sec/60/runS.km)} per km.`:'.');
+  say('Run finished');
+  try{const h=JSON.parse(store.get('runs','[]'));h.unshift({at:new Date().toISOString(),km:+runS.km.toFixed(2),sec:Math.round(sec)});store.set('runs',JSON.stringify(h.slice(0,50)));}catch(e){}
+  $('pause').textContent='Close';$('stop').textContent=runS.track.length>1?'Save GPX':'Close';
+};
+function saveRun(){
+  if(runS.track.length<=1){closeRun();return;}
+  const pts=runS.track.map(([lng,lat,t])=>`<trkpt lat="${lat.toFixed(6)}" lon="${lng.toFixed(6)}"><time>${new Date(t).toISOString()}</time></trkpt>`).join('\n');
+  const xml=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Run loops" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>Run ${runS.km.toFixed(2)} km</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([xml],{type:'application/gpx+xml'}));
+  a.download=`my-run-${new Date().toISOString().slice(0,10)}.gpx`;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+}
+function closeRun(){
+  if(!runS) return;
+  if(!runS.done){navigator.geolocation.clearWatch(runS.watch);clearInterval(runS.timer);try{runS.lock&&runS.lock.release();}catch(e){}}
+  runS.line&&runS.line.remove();runS.dot&&runS.dot.remove();runS=null;
+  $('runbox').hidden=true;document.body.classList.remove('running');setTimeout(()=>{map.invalidateSize();fit();},50);
+}
+$('go').onclick=startRun;
 
 locate();
 }
