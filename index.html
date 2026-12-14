@@ -89,6 +89,14 @@ body[data-step=plan] #status:empty{display:none}
 #pickS,body[data-step=pick] #planS,body[data-step=pick] #routesS,body[data-step=pick] #routesTop,body[data-step=pick] #status,body[data-step=pick] .foot{display:none}
 body[data-step=pick] #pickS{display:block}
 body[data-step=pick] #pickS .sheetTop{margin:0}
+body[data-step=plan] .panel{background:var(--bg)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:12px}
+.card h3{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:16px;font-weight:800}
+.card h3 i{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--green);color:#fff;font:800 13px Archivo,system-ui}
+.card #setOpen{margin:0}.card #search{margin-bottom:0}.card #places:not(:empty){margin:8px 0 0}
+#setOpen em{margin-inline-start:auto;font-style:normal;font-weight:700;color:var(--acc)}
+.card #by{margin-bottom:8px}
+#find{margin-top:4px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
 #runbox .stats.small{margin-top:8px}#runbox .stats.small b{font-size:20px}
 .over{position:fixed;inset:0;z-index:2500;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.25)}
@@ -140,17 +148,23 @@ body[data-step=pick] #pickS .sheetTop{margin:0}
   <div class="sheetTop" id="routesTop"><button id="back" type="button" class="ghost">‹ Change</button><b id="sumLine"></b></div>
   <section id="pickS"><div class="sheetTop"><b>Tap the map where you want to start.</b><button id="pickX" type="button" class="ghost">Cancel</button></div></section>
   <section id="planS">
-  <h2>Where and how far?</h2>
-  <p id="from">From: <b id="where">Finding you…</b></p>
-  <div class="two"><button id="meBtn" type="button" class="ghost">◎ My location</button><button id="pickBtn" type="button" class="ghost">Pick on map</button></div>
-  <form id="search" role="search" autocomplete="off">
-    <input id="q" type="search" enterkeyhint="search" placeholder="Search a place to start from" aria-label="Search a place to start from">
-    <button id="qgo" type="submit">Search</button>
-  </form>
-  <div id="places" role="listbox" aria-label="Places found"></div>
-  <button id="setOpen" type="button" aria-label="Settings"><span aria-hidden="true">⚙</span> <span id="setLine">Loop · Parks &amp; paths · 6:00 /km</span></button>
-  <div class="seg" id="by" role="group" aria-label="Choose by"><button data-b="km">Distance</button><button data-b="time">Time</button></div>
-  <div id="dists" class="dists" role="group" aria-label="Distance"></div>
+  <h2>Plan your run</h2>
+  <div class="card" role="group" aria-labelledby="c1"><h3 id="c1"><i>1</i>Settings</h3>
+    <button id="setOpen" type="button" aria-label="Change settings"><span aria-hidden="true">⚙</span> <span id="setLine">Loop · Parks &amp; paths · 6:00 /km</span><em>Change</em></button>
+  </div>
+  <div class="card" role="group" aria-labelledby="c2"><h3 id="c2"><i>2</i>Start point</h3>
+    <p id="from">From: <b id="where">Finding you…</b></p>
+    <div class="two"><button id="meBtn" type="button" class="ghost">◎ My location</button><button id="pickBtn" type="button" class="ghost">Pick on map</button></div>
+    <form id="search" role="search" autocomplete="off">
+      <input id="q" type="search" enterkeyhint="search" placeholder="Or search a place" aria-label="Search a place to start from">
+      <button id="qgo" type="submit">Search</button>
+    </form>
+    <div id="places" role="listbox" aria-label="Places found"></div>
+  </div>
+  <div class="card" role="group" aria-labelledby="c3"><h3 id="c3"><i>3</i>Time or distance</h3>
+    <div class="seg" id="by" role="group" aria-label="Choose by"><button data-b="km">Distance</button><button data-b="time">Time</button></div>
+    <div id="dists" class="dists" role="group" aria-label="Distance"></div>
+  </div>
   <button id="find" type="button">Find routes</button>
   </section>
   <p id="status" role="status"></p>
