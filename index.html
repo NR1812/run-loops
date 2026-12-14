@@ -72,19 +72,52 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 #runbox .btns button{flex:1;min-height:52px;border-radius:14px;font:800 17px Archivo,system-ui;cursor:pointer;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 #runbox .btns #stop{background:var(--acc);border-color:var(--acc);color:#fff}
 body.running .panel,body.running #locate{display:none}
-body.running .mapwrap{min-height:0;padding-bottom:175px}
+body.running .mapwrap{min-height:0;padding-bottom:240px}
+#hist{min-height:40px;border:1px solid #ffffff55;background:transparent;color:#fff;border-radius:12px;font:700 15px Archivo,system-ui;padding:0 14px;cursor:pointer}
+.panel h2,.sheet h2{margin:0 0 6px;font-size:22px;font-weight:800;letter-spacing:-.01em}
+#from{margin:0 0 10px;font-size:14px;color:var(--muted)}#from b{color:var(--ink)}
+#find{width:100%;min-height:56px;margin-top:12px;border:0;border-radius:14px;background:var(--acc);color:#fff;font:800 18px Archivo,system-ui;cursor:pointer}
+#find:disabled{opacity:.45;cursor:default}
+.sheetTop{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.sheetTop b{flex:1;font-size:15px}.sheetTop h2{flex:1;margin:0}
+.ghost{min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;font:700 15px Archivo,system-ui;padding:0 14px;cursor:pointer}
+body[data-step=plan] #routesS,body[data-step=plan] #routesTop,body[data-step=routes] #planS{display:none}
+body[data-step=routes] #status{margin-top:0}
+#runbox .stats.small{margin-top:8px}#runbox .stats.small b{font-size:20px}
+.over{position:fixed;inset:0;z-index:2500;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.25)}
+.over[hidden]{display:none}
+.over .sheet{width:100%;max-width:560px;max-height:85vh;overflow-y:auto;background:var(--card);border-radius:20px 20px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.2)}
+#sumbox{background:transparent;pointer-events:none}#sumbox .sheet{pointer-events:auto;max-height:62vh}
+.big3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;margin:12px 0}
+.big3 b{display:block;font:800 28px Archivo,system-ui;font-variant-numeric:tabular-nums}.big3 span{font-size:13px;color:var(--muted)}
+.facts{margin:0 0 12px;padding:0;list-style:none;font-size:15px}.facts li{padding:4px 0;border-bottom:1px solid var(--line)}
+.splits{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums;margin-bottom:12px}
+.splits td{padding:5px 0;border-bottom:1px solid var(--line)}.splits td:last-child{text-align:end}
+.splits .bar{display:inline-block;height:8px;border-radius:4px;background:var(--acc);vertical-align:middle;margin-inline-start:8px}
+.sheet .btns{display:flex;gap:8px}.sheet .btns button{flex:1;min-height:52px;border-radius:14px;font:800 17px Archivo,system-ui;cursor:pointer;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.sheet .btns .main2{background:var(--green);border-color:var(--green);color:#fff}
+.hrun{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:start;padding:12px;margin-bottom:8px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:15px Archivo,system-ui;cursor:pointer}
+.hrun b{font-size:18px}.hrun span{color:var(--muted)}
+.muted{color:var(--muted);font-size:14px}
 </style>
 </head>
 <body>
-<header><h1>Run <span>loops</span></h1><label id="where">Finding you…</label></header>
+<header><h1>Run <span>loops</span></h1><button id="hist" type="button">My runs</button></header>
 <div class="main">
 <div class="mapwrap"><div id="map"></div><button id="locate" aria-label="Use my location" title="Use my location">◎</button></div>
 <div id="runbox" hidden role="region" aria-label="Live run">
-  <div class="stats"><div><b id="rDist">0.00</b><span>km</span></div><div><b id="rTime">0:00</b><span>time</span></div><div><b id="rPace">–</b><span>pace /km</span></div></div>
+  <div class="stats"><div><b id="rDist">0.00</b><span>km</span></div><div><b id="rTime">0:00</b><span>time</span></div><div><b id="rPace">–</b><span>avg pace /km</span></div></div>
+  <div class="stats small"><div><b id="rNow">–</b><span>pace now</span></div><div><b id="rLeft">–</b><span>km to go</span></div><div><b id="rSplit">–</b><span>last km</span></div></div>
   <p id="runmsg" role="status">Waiting for GPS…</p>
   <div class="btns"><button id="pause">Pause</button><button id="stop">Finish</button></div>
 </div>
+<div id="sumbox" class="over" hidden role="dialog" aria-labelledby="sumT"><div class="sheet" id="sumIn"></div></div>
+<div id="histbox" class="over" hidden role="dialog" aria-labelledby="histT"><div class="sheet"><div class="sheetTop"><h2 id="histT">My runs</h2><button id="histX" type="button" class="ghost">Close</button></div><div id="histIn"></div></div></div>
 <div class="panel">
+  <div class="sheetTop" id="routesTop"><button id="back" type="button" class="ghost">‹ Change</button><b id="sumLine"></b></div>
+  <section id="planS">
+  <h2>Where and how far?</h2>
+  <p id="from">From: <b id="where">Finding you…</b></p>
   <form id="search" role="search" autocomplete="off">
     <input id="q" type="search" enterkeyhint="search" placeholder="Search a place to start from" aria-label="Search a place to start from">
     <button id="qgo" type="submit">Search</button>
@@ -103,10 +136,14 @@ body.running .mapwrap{min-height:0;padding-bottom:175px}
     <div class="seg" id="by" role="group" aria-labelledby="byL"><button data-b="km">Distance</button><button data-b="time">Time</button></div>
   </div>
   <div id="dists" class="dists" role="group" aria-label="Distance"></div>
-  <p id="status" role="status">Pick a distance or a time to get 3 routes. Tap the map to start somewhere else.</p>
+  <button id="find" type="button">Find routes</button>
+  </section>
+  <p id="status" role="status">Pick a distance or a time, then Find routes. Tap the map to start somewhere else.</p>
+  <section id="routesS">
   <div id="list"></div>
   <button id="go" hidden>Start run</button>
   <button id="again" hidden>Show 3 other routes</button>
+  </section>
   <p class="foot">Map data and place search © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (search by Nominatim or <a href="https://photon.komoot.io">Photon</a>). Walking routes by FOSSGIS <a href="https://routing.openstreetmap.de/about.html">OSRM</a> and <a href="https://valhalla.github.io/valhalla/">Valhalla</a>. Parks found with the <a href="https://wiki.openstreetmap.org/wiki/Overpass_API">Overpass API</a>. Route checks are from the map, not from someone who ran there. Something wrong on the map? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>. Routes are suggestions: check traffic and safety as you run.</p>
 </div>
 </div>
@@ -321,12 +358,12 @@ let start=null,startMark=null,lines=[],results=[],sel=0,spots=[];
 function setStart(ll,label){start=ll;
   if(startMark) startMark.setLatLng(ll); else startMark=L.circleMarker(ll,{radius:9,color:'#fff',weight:3,fillColor:'#0f3d2e',fillOpacity:1}).addTo(map);
   $('where').textContent=label; }
-map.on('click',e=>{if(runS)return;setStart([e.latlng.lat,e.latlng.lng],'Start set on map');run++;clearRoutes();if(chosen())find(false);});
+map.on('click',e=>{if(runS)return;setStart([e.latlng.lat,e.latlng.lng],'the spot you tapped');run++;clearRoutes();refresh();});
 function locate(){
   if(!navigator.geolocation){$('where').textContent='Location not available';return;}
   $('where').textContent='Finding you…';
-  navigator.geolocation.getCurrentPosition(p=>{const ll=[p.coords.latitude,p.coords.longitude];setStart(ll,'Starting from you');map.setView(ll,15);run++;clearRoutes();if(chosen())find(false);},
-    ()=>{if(!start)$('where').textContent='Tap the map to set a start';},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});
+  navigator.geolocation.getCurrentPosition(p=>{const ll=[p.coords.latitude,p.coords.longitude];setStart(ll,'your location');map.setView(ll,15);run++;clearRoutes();refresh();},
+    ()=>{if(!start)$('where').textContent='not set yet. Search a place or tap the map';},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});
 }
 $('locate').onclick=locate;
 
@@ -365,7 +402,7 @@ $('places').onclick=e=>{
   const p=found[+b.dataset.p], ll=[p.lat,p.lon];
   $('places').innerHTML='';$('q').blur();
   setStart(ll,p.name);map.setView(ll,15);run++;clearRoutes();
-  if(chosen()) find(false); else $('status').textContent=by==='time'?'Now pick a time.':'Now pick a distance.';
+  if(step==='routes'&&chosen()) find(false); else{syncFind();$('status').textContent=chosen()?'Now tap Find routes.':(by==='time'?'Now pick a time.':'Now pick a distance.');}
 };
 
 // ---- controls ----
@@ -387,17 +424,29 @@ function renderDists(){
 function syncDists(){for(const c of $('dists').children) c.setAttribute('aria-pressed',String(+c.dataset.k===chosen()));}
 $('dists').onclick=e=>{const b=e.target.closest('button');if(!b)return;
   if(by==='time'){mins=+b.dataset.k;store.set('mins',String(mins));}else{km=+b.dataset.k;store.set('km',String(km));}
-  syncDists();find(false);};
+  syncDists();refresh();};
 $('by').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.b===by)return;by=b.dataset.b;store.set('by',by);renderDists();
-  run++;clearRoutes();if(chosen())find(false);else $('status').textContent=by==='time'?'Pick how long you want to run.':'Pick a distance.';};
+  run++;clearRoutes();refresh();};
 $('again').onclick=()=>find(true);
-$('pace').onchange=()=>{store.set('pace',$('pace').value);if(by==='time'&&chosen())find(false);else if(results.length)draw();};
+$('pace').onchange=()=>{store.set('pace',$('pace').value);if(by==='time')refresh();else if(results.length)draw();};
 let pref=store.get('pref','parks');
 function setPref(p){pref=p;store.set('pref',p);for(const b of $('pref').children) b.setAttribute('aria-pressed',String(b.dataset.p===p));}
-$('pref').onclick=e=>{const b=e.target.closest('button');if(!b)return;setPref(b.dataset.p);if(chosen())find(false);};
+$('pref').onclick=e=>{const b=e.target.closest('button');if(!b)return;setPref(b.dataset.p);refresh();};
 function setType(t){type=t;store.set('type',t);$('tLoop').setAttribute('aria-pressed',t==='loop');$('tOut').setAttribute('aria-pressed',t==='out');}
-$('tLoop').onclick=()=>{setType('loop');if(chosen())find(false);};$('tOut').onclick=()=>{setType('out');if(chosen())find(false);};
+$('tLoop').onclick=()=>{setType('loop');refresh();};$('tOut').onclick=()=>{setType('out');refresh();};
 setType(type);setPref(pref);renderDists();
+
+// ---- screens: plan (where and what), routes (pick one), run, summary ----
+let step='plan';
+function setStep(x){step=x;document.body.dataset.step=x;setTimeout(()=>map.invalidateSize(),60);}
+function syncFind(){const c=chosen();$('find').disabled=!c;$('find').textContent=c?`Find ${goalText()} routes`:(by==='time'?'Pick a time first':'Pick a distance first');}
+function refresh(){if(step==='routes'&&chosen())find(false);else syncFind();}
+const PREFN={parks:'Parks & paths',streets:'Streets',any:'Any way'};
+$('find').onclick=()=>{if(!chosen())return;
+  if(!start){$('status').textContent='Set a start first: allow location, search a place, or tap the map.';return;}
+  $('sumLine').textContent=`${type==='loop'?'Loop':'Out & back'} · ${goalText()} · ${PREFN[pref]}`;setStep('routes');find(false);};
+$('back').onclick=()=>{run++;clearRoutes();setStep('plan');syncFind();$('status').textContent='Change what you want, then Find routes.';};
+setStep('plan');syncFind();
 
 function paceMin(){const m=/^(\d{1,2})(?::(\d{1,2}))?$/.exec($('pace').value.trim());return m?(+m[1])+(+(m[2]||0))/60:6;}
 function fmtTime(min){const h=Math.floor(min/60),m=Math.round(min%60);return h?`${h} h ${m} min`:`${m} min`;}
@@ -506,12 +555,15 @@ function runTick(){
   $('rDist').textContent=runS.km.toFixed(2);
   $('rTime').textContent=fmtClock(sec);
   $('rPace').textContent=runS.km>0.05?fmtPace(sec/60/runS.km):'–';
+  $('rNow').textContent=runS.now?fmtPace(runS.now):'–';
+  $('rLeft').textContent=Math.max(0,runS.route.km-runS.km).toFixed(1);
+  $('rSplit').textContent=runS.splits.length?fmtClock(runS.splits[runS.splits.length-1]):'–';
   return sec;
 }
 function startRun(){
   const r=results[sel]; if(!r) return;
   if(!navigator.geolocation){alert('This phone does not share its location with the page, so live running cannot start.');return;}
-  runS={route:r,km:0,moving:0,since:Date.now(),paused:false,track:[],last:null,offCount:0,nextKm:1,voice:true,done:false};
+  runS={route:r,km:0,moving:0,since:Date.now(),paused:false,track:[],last:null,offCount:0,nextKm:1,voice:true,done:false,splits:[],splitAt:0,recent:[],now:0,offTimes:0};setStep('run');
   document.body.classList.add('running');$('runbox').hidden=false;$('pause').textContent='Pause';$('stop').textContent='Finish';
   $('runmsg').className='';$('runmsg').textContent='Waiting for GPS…';
   setTimeout(()=>map.invalidateSize(),50);
@@ -538,11 +590,15 @@ function onFix(pos){
     runS.km+=d;
   }
   runS.last={p,t};runS.track.push([p[1],p[0],t]);runS.line.addLatLng(p);
+  { // pace now: over about the last 150 m
+    const el=(runS.moving+(Date.now()-runS.since))/1000;runS.recent.push([runS.km,el]);if(runS.recent.length>80)runS.recent.shift();
+    let j=runS.recent.length-1;while(j>0&&runS.km-runS.recent[j][0]<0.15)j--;
+    const a=runS.recent[j];runS.now=runS.km-a[0]>=0.1?(el-a[1])/60/(runS.km-a[0]):0;}
   const n=nearRoute(p,runS.route.coords);
   if(n.off>0.05){runS.offCount++;}else runS.offCount=0;
-  if(runS.offCount>=3){$('runmsg').className='warn';$('runmsg').textContent=`You are off the route, about ${Math.round(n.off*1000)} m from it.`;if(runS.offCount===3){say('You are off the route');try{navigator.vibrate&&navigator.vibrate(400);}catch(e){}}}
+  if(runS.offCount>=3){$('runmsg').className='warn';$('runmsg').textContent=`You are off the route, about ${Math.round(n.off*1000)} m from it.`;if(runS.offCount===3){runS.offTimes++;say('You are off the route');try{navigator.vibrate&&navigator.vibrate(400);}catch(e){}}}
   else{$('runmsg').className='';const left=Math.max(0,runS.route.km-runS.km);$('runmsg').textContent=left>0.05?`${left.toFixed(1)} km to go on this route`:'You have run the whole route. Tap Finish when you stop.';}
-  if(runS.km>=runS.nextKm){const sec=runTick();say(`${runS.nextKm} kilometer${runS.nextKm>1?'s':''}. Pace ${fmtPace(sec/60/runS.km).replace(':',' ')}`);runS.nextKm++;}
+  if(runS.km>=runS.nextKm){let sec=runTick();runS.splits.push(sec-runS.splitAt);runS.splitAt=sec;sec=runTick();say(`${runS.nextKm} kilometer${runS.nextKm>1?'s':''}. Pace ${fmtPace(sec/60/runS.km).replace(':',' ')}`);runS.nextKm++;}
   runTick();
 }
 $('pause').onclick=()=>{
@@ -552,19 +608,69 @@ $('pause').onclick=()=>{
   else{runS.moving+=Date.now()-runS.since;runS.paused=true;$('pause').textContent='Resume';$('runmsg').className='';$('runmsg').textContent='Paused';say('Paused');}
 };
 $('stop').onclick=()=>{
-  if(!runS) return;
-  if(runS.done){saveRun();return;}
+  if(!runS||runS.done) return;
   if(!runS.paused) runS.moving+=Date.now()-runS.since;
   runS.paused=true;runS.done=true;
   navigator.geolocation.clearWatch(runS.watch);clearInterval(runS.timer);try{runS.lock&&runS.lock.release();}catch(e){}
   const sec=runS.moving/1000;
-  runTick();
-  $('runmsg').className='';
-  $('runmsg').textContent=`Done: ${runS.km.toFixed(2)} km in ${fmtClock(sec)}`+(runS.km>0.05?`, ${fmtPace(sec/60/runS.km)} per km.`:'.');
-  say('Run finished');
-  if(runS.km>=0.01) try{const h=JSON.parse(store.get('runs','[]'));h.unshift({at:new Date().toISOString(),km:+runS.km.toFixed(2),sec:Math.round(sec)});store.set('runs',JSON.stringify(h.slice(0,50)));}catch(e){}
-  $('pause').textContent='Close';$('stop').textContent='Save GPX';$('stop').hidden=runS.track.length<=1;
+  runTick();say('Run finished');
+  const restKm=runS.km-runS.splits.length;
+  const rec={at:new Date().toISOString(),km:+runS.km.toFixed(2),sec:Math.round(sec),splits:runS.splits.map(Math.round),
+    rest:{km:+restKm.toFixed(2),sec:Math.round(sec-runS.splitAt)},planned:+runS.route.km.toFixed(1),label:runS.route.label||'',off:runS.offTimes,track:thin(runS.track)};
+  runS.rec=rec;runS.saved=runS.km>=0.01&&saveHist(rec);
+  $('runbox').hidden=true;
+  showSummary(rec,true);
 };
+// keep a light copy of the track for My runs: a point every 20 m or so
+function thin(tr){const out=[];let last=null;
+  for(const [lng,lat] of tr){const q=[+lat.toFixed(5),+lng.toFixed(5)];if(!last||kmBetween(last,q)>=0.02){out.push(q);last=q;}}
+  if(tr.length){const e=tr[tr.length-1];out.push([+e[1].toFixed(5),+e[0].toFixed(5)]);}
+  return out;}
+function loadHist(){try{const h=JSON.parse(store.get('runs','[]'));return Array.isArray(h)?h:[];}catch(e){return [];}}
+function saveHist(rec){const h=loadHist();h.unshift(rec);
+  try{localStorage.setItem('runs',JSON.stringify(h.slice(0,30)));return true;}
+  catch(e){try{localStorage.setItem('runs',JSON.stringify(h.slice(0,10)));return true;}catch(e2){return false;}}}
+function dateText(at){const d=new Date(at);return d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})+', '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});}
+let histLine=null,sumLive=false,sumRec=null;
+function showSummary(rec,live){
+  sumLive=live;sumRec=rec;
+  const sp=rec.splits||[],max=Math.max(1,...sp),best=sp.length?Math.min(...sp):0;
+  const rest=rec.rest&&rec.rest.km>=0.05?rec.rest:null;
+  const rows=sp.map((x,i)=>`<tr><td>km ${i+1}${x===best&&sp.length>1?' (fastest)':''}</td><td>${fmtClock(x)}<span class="bar" style="width:${Math.round(70*x/max)}px"></span></td></tr>`).join('')
+    +(rest?`<tr><td>last ${rest.km.toFixed(2)} km</td><td>${fmtClock(rest.sec)}, ${fmtPace(rest.sec/60/rest.km)} /km</td></tr>`:'');
+  const facts=[`<li>${esc(dateText(rec.at))}</li>`];
+  if(rec.planned) facts.push(`<li>Route: ${rec.label?esc(rec.label)+', ':''}${rec.planned} km planned</li>`);
+  if(rec.off) facts.push(`<li>Left the route ${rec.off} time${rec.off>1?'s':''}</li>`);
+  const hasTrack=live?runS&&runS.track.length>1:(rec.track||[]).length>1;
+  $('sumIn').innerHTML=`<div class="sheetTop"><h2 id="sumT">${live?'Run done':'Your run'}</h2></div>
+    <div class="big3"><div><b>${rec.km.toFixed(2)}</b><span>km</span></div><div><b>${fmtClock(rec.sec)}</b><span>time</span></div><div><b>${rec.km>0.05?fmtPace(rec.sec/60/rec.km):'–'}</b><span>avg pace /km</span></div></div>
+    <ul class="facts">${facts.join('')}</ul>
+    ${rows?`<table class="splits"><tbody>${rows}</tbody></table>`:'<p class="muted">Each km gets its own time once you run a full km.</p>'}
+    ${live&&runS&&!runS.saved&&rec.km>=0.01?'<p class="muted">This run could not be saved in My runs, as the phone has no space left for it.</p>':''}
+    ${live&&rec.km<0.01?'<p class="muted">No distance was recorded, so this run is not saved.</p>':''}
+    <div class="btns">${hasTrack?'<button id="sumGpx" type="button">Save GPX</button>':''}<button id="sumOk" class="main2" type="button">${live?'Done':'Back'}</button></div>`;
+  if(!live&&hasTrack){histLine&&histLine.remove();histLine=L.polyline(rec.track,{color:'#0f3d2e',weight:5}).addTo(map);
+    map.fitBounds(histLine.getBounds(),{padding:[30,30]});}
+  $('sumbox').hidden=false;
+}
+$('sumIn').onclick=e=>{
+  if(e.target.id==='sumGpx'){if(sumLive)saveRun();else trackGpx(sumRec);}
+  if(e.target.id==='sumOk'){$('sumbox').hidden=true;
+    if(sumLive)closeRun();else{histLine&&histLine.remove();histLine=null;renderHist();$('histbox').hidden=false;}}
+};
+function trackGpx(rec){
+  const pts=rec.track.map(([lat,lng])=>`<trkpt lat="${lat}" lon="${lng}"></trkpt>`).join('\n');
+  const xml=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Run loops" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>Run ${rec.km.toFixed(2)} km</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([xml],{type:'application/gpx+xml'}));
+  a.download=`my-run-${rec.at.slice(0,10)}.gpx`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
+function renderHist(){const h=loadHist();
+  if(!h.length){$('histIn').innerHTML='<p class="muted">No runs yet. Finish a run and it shows up here.</p>';return;}
+  const wk=Date.now()-7*864e5,w=h.filter(r=>Date.parse(r.at)>=wk);
+  $('histIn').innerHTML=`<p class="muted">Last 7 days: ${w.length} run${w.length===1?'':'s'}, ${w.reduce((a,r)=>a+(+r.km||0),0).toFixed(1)} km</p>`
+    +h.map((r,i)=>`<button class="hrun" type="button" data-i="${i}"><span><b>${(+r.km).toFixed(2)} km</b><br>${esc(dateText(r.at))}</span><span>${fmtClock(r.sec)}<br>${r.km>0.05?fmtPace(r.sec/60/r.km)+' /km':''}</span></button>`).join('');}
+$('hist').onclick=()=>{if(runS)return;renderHist();$('histbox').hidden=false;};
+$('histX').onclick=()=>{$('histbox').hidden=true;};
+$('histIn').onclick=e=>{const b=e.target.closest('.hrun');if(!b)return;const r=loadHist()[+b.dataset.i];if(!r)return;$('histbox').hidden=true;showSummary(r,false);};
 function saveRun(){
   if(runS.track.length<=1){closeRun();return;}
   const pts=runS.track.map(([lng,lat,t])=>`<trkpt lat="${lat.toFixed(6)}" lon="${lng.toFixed(6)}"><time>${new Date(t).toISOString()}</time></trkpt>`).join('\n');
@@ -576,8 +682,10 @@ function saveRun(){
 function closeRun(){
   if(!runS) return;
   if(!runS.done){navigator.geolocation.clearWatch(runS.watch);clearInterval(runS.timer);try{runS.lock&&runS.lock.release();}catch(e){}}
-  runS.line&&runS.line.remove();runS.dot&&runS.dot.remove();runS=null;
-  $('runbox').hidden=true;$('stop').hidden=false;document.body.classList.remove('running');setTimeout(()=>{map.invalidateSize();fit();},50);
+  const saved=runS.saved;runS.line&&runS.line.remove();runS.dot&&runS.dot.remove();runS=null;
+  $('runbox').hidden=true;$('sumbox').hidden=true;document.body.classList.remove('running');
+  run++;clearRoutes();setStep('plan');syncFind();$('status').textContent=saved?'Your run is saved in My runs. Pick your next one.':'Pick your next run.';
+  setTimeout(()=>{map.invalidateSize();if(start)map.setView(start,15);},60);
 }
 $('go').onclick=startRun;
 
