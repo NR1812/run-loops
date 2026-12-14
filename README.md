@@ -6,7 +6,7 @@ A small web app that suggests running routes near you.
 - Choose loops that come back to where you started, or out-and-back routes.
 - See the estimated time at your pace, and save any route as a GPX file for your watch.
 - Uses your location, or search a place or tap the map to start somewhere else.
-- Prefer parks & paths, streets, or any way (the most direct walking route).
+- Prefer parks & paths, streets, or any way (the most direct walking route). With parks & paths, a loop runs to a nearby park and laps it (parks found with the Overpass API).
 
 Open it at https://nr1812.github.io/run-loops/ (GitHub Pages). On iPhone, use Share > Add to Home Screen.
 

@@ -51,6 +51,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 .dot{width:14px;height:14px;border-radius:50%;flex:none}
 .res b{font-size:20px;font-weight:800}
 .res .meta{flex:1;font-size:14px;color:var(--muted)}
+.res .meta em{display:block;font-style:normal;color:var(--ink);font-weight:600}
 .res button{min-height:40px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;font:700 14px Archivo,system-ui;padding:0 12px;cursor:pointer}
 .foot{font-size:13px;color:var(--muted);margin-top:12px}
 .foot a{color:inherit}
@@ -80,7 +81,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
   <p id="status" role="status">Pick a distance to get 3 routes. Tap the map to start somewhere else.</p>
   <div id="list"></div>
   <button id="again" hidden>Show 3 other routes</button>
-  <p class="foot">Map data and place search © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (search by Nominatim or <a href="https://photon.komoot.io">Photon</a>). Walking routes by FOSSGIS <a href="https://routing.openstreetmap.de/about.html">OSRM</a> and <a href="https://valhalla.github.io/valhalla/">Valhalla</a>. Something wrong on the map? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>. Routes are suggestions: check traffic and safety as you run.</p>
+  <p class="foot">Map data and place search © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (search by Nominatim or <a href="https://photon.komoot.io">Photon</a>). Walking routes by FOSSGIS <a href="https://routing.openstreetmap.de/about.html">OSRM</a> and <a href="https://valhalla.github.io/valhalla/">Valhalla</a>. Parks found with the <a href="https://wiki.openstreetmap.org/wiki/Overpass_API">Overpass API</a>. Something wrong on the map? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>. Routes are suggestions: check traffic and safety as you run.</p>
 </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -153,6 +154,92 @@ async function findOne(start,target,type,b,pref){
     else r*=Math.min(2,Math.max(0.5,target/got.km));
   }
   return best;
+}
+
+
+// ---- parks: found with the Overpass API, then the run goes to a park and laps it ----
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const parkCache=new Map();
+function kmBetween(a,b){const x=rad(b[1]-a[1])*Math.cos(rad((a[0]+b[0])/2)),y=rad(b[0]-a[0]);return Math.sqrt(x*x+y*y)*6371;}
+function bearing(a,b){const p1=rad(a[0]),p2=rad(b[0]),dl=rad(b[1]-a[1]);
+  return (deg(Math.atan2(Math.sin(dl)*Math.cos(p2),Math.cos(p1)*Math.sin(p2)-Math.sin(p1)*Math.cos(p2)*Math.cos(dl)))+360)%360;}
+function ringArea(pts){ // square metres, flat approximation
+  if(pts.length<3) return 0; const lat0=rad(pts[0][0]);let a=0;
+  for(let i=0;i<pts.length;i++){const p=pts[i],q=pts[(i+1)%pts.length];
+    a+=rad(p[1])*Math.cos(lat0)*rad(q[0])-rad(q[1])*Math.cos(lat0)*rad(p[0]);}
+  return Math.abs(a)/2*6371000*6371000;}
+async function overpass(q){
+  let lastErr;
+  for(const url of OVERPASS){
+    try{const res=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      if(!res.ok) throw new Error('Park search answered '+res.status);
+      return await res.json();}
+    catch(err){lastErr=err;}
+  }
+  throw lastErr;
+}
+async function findParks(s,target){
+  const R=Math.round(Math.min(5000,Math.max(800,target*1000*0.4)));
+  const key=s.map(n=>n.toFixed(4)).join(',')+'|'+R;
+  if(parkCache.has(key)) return parkCache.get(key);
+  const at=`(around:${R},${s[0].toFixed(5)},${s[1].toFixed(5)})`;
+  const j=await overpass(`[out:json][timeout:20];(way["leisure"~"^(park|garden|nature_reserve)$"]${at};way["landuse"~"^(recreation_ground|village_green)$"]${at};relation["leisure"~"^(park|nature_reserve)$"]${at};);out geom;`);
+  let parks=[];
+  for(const e of j.elements||[]){
+    let pts=[],area=0;
+    if(e.type==='way'&&e.geometry){pts=e.geometry.map(g=>[g.lat,g.lon]);area=ringArea(pts);}
+    else if(e.type==='relation'){
+      for(const m of e.members||[]) if(m.role!=='inner'&&m.geometry){const ring=m.geometry.map(g=>[g.lat,g.lon]);pts=pts.concat(ring);area+=ringArea(ring);}
+    }
+    if(pts.length<4||area<8000) continue;
+    const c=[pts.reduce((t,p)=>t+p[0],0)/pts.length,pts.reduce((t,p)=>t+p[1],0)/pts.length];
+    const edge=Math.min(...pts.map(p=>kmBetween(s,p)));
+    const lat=pts.map(p=>p[0]),lon=pts.map(p=>p[1]);
+    parks.push({name:e.tags?.name||'',pts,c,area,edge,box:[Math.min(...lat),Math.min(...lon),Math.max(...lat),Math.max(...lon)]});
+  }
+  // Big parks first; drop a park that sits inside one already kept.
+  parks.sort((a,b)=>b.area-a.area);
+  const kept=[];
+  for(const p of parks){if(kept.some(k=>p.c[0]>=k.box[0]&&p.c[0]<=k.box[2]&&p.c[1]>=k.box[1]&&p.c[1]<=k.box[3])) continue;kept.push(p);}
+  // Close enough to run there and back with room to spare, then bigger and nearer first.
+  parks=kept.filter(p=>p.edge*2*1.3<=target*0.75)
+    .sort((a,b)=>b.area/Math.pow(0.4+b.edge,2)-a.area/Math.pow(0.4+a.edge,2));
+  parkCache.set(key,parks);
+  return parks;
+}
+// Four points inside the park, around its middle; k sets the lap size.
+function lapPts(p,k,s){
+  const pick=[45,135,225,315].map(a=>{let best=null,bd=1e9;
+    for(const q of p.pts){const d=Math.abs(((bearing(p.c,q)-a)+540)%360-180);if(d<bd){bd=d;best=q;}}
+    return [p.c[0]+k*(best[0]-p.c[0]),p.c[1]+k*(best[1]-p.c[1])];});
+  let i0=0;pick.forEach((q,i)=>{if(kmBetween(s,q)<kmBetween(s,pick[i0]))i0=i;});
+  return pick.slice(i0).concat(pick.slice(0,i0));
+}
+async function parkRun(start,target,p){
+  let k=0.8,lap=lapPts(p,k,start);
+  let way=await valhalla([start,lap[0]],'parks','out');
+  let rem=target-2*way.km;
+  if(rem<Math.max(0.4,target*0.2)) return null;
+  let best=null;
+  for(let i=0;i<3;i++){
+    const L=await valhalla(lap.concat([lap[0]]),'parks','loop');
+    if(L.km<0.2) break;
+    const n=Math.max(1,Math.round(rem/L.km)), total=2*way.km+n*L.km;
+    if(!best||Math.abs(total-target)<Math.abs(best.km-target)) best={km:total,n,lap:L,way};
+    if(Math.abs(total-target)/target<0.06) break;
+    const nk=Math.min(0.95,Math.max(0.2,k*(rem/n)/L.km));
+    if(Math.abs(nk-k)<0.02) break;
+    k=nk;lap=lapPts(p,k,start);
+    // keep the same way in: the lap starts from the point nearest the start
+    way=await valhalla([start,lap[0]],'parks','out');rem=target-2*way.km;
+    if(rem<Math.max(0.4,target*0.2)) break;
+  }
+  if(!best) return null;
+  const way0=best.way;let coords=way0.coords.slice();
+  for(let i=0;i<best.n;i++) coords=coords.concat(best.lap.coords);
+  coords=coords.concat(way0.coords.slice().reverse());
+  const nm=p.name||'a park';
+  return {km:best.km,coords,label:best.n>1?`${best.n} laps of ${nm}`:`Lap of ${nm}`};
 }
 
 // ---- map ----
@@ -237,7 +324,7 @@ function draw(){
   const pace=paceMin();
   $('list').innerHTML=results.map((r,i)=>`<div class="res${i===sel?' on':''}" data-i="${i}" role="button" tabindex="0">
     <span class="dot" style="background:${COLORS[i]}"></span><b>${r.km.toFixed(1)} km</b>
-    <span class="meta">about ${fmtTime(r.km*pace)}</span><button data-gpx="${i}">GPX</button></div>`).join('');
+    <span class="meta">about ${fmtTime(r.km*pace)}${r.label?`<em>${esc(r.label)}</em>`:''}</span><button data-gpx="${i}">GPX</button></div>`).join('');
 }
 $('list').onclick=e=>{
   const g=e.target.dataset?.gpx; if(g!==undefined){gpx(results[+g],+g);return;}
@@ -247,7 +334,7 @@ $('list').onkeydown=e=>{if(e.key==='Enter'&&e.target.classList.contains('res')) 
 
 function gpx(r,i){
   const pts=r.coords.map(([lng,lat])=>`<trkpt lat="${lat.toFixed(6)}" lon="${lng.toFixed(6)}"></trkpt>`).join('\n');
-  const name=`Run loop ${r.km.toFixed(1)} km`;
+  const name=esc(`Run loop ${r.km.toFixed(1)} km`+(r.label?`, ${r.label}`:''));
   const xml=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Run loops" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${name}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`;
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([xml],{type:'application/gpx+xml'}));
   a.download=`run-${r.km.toFixed(1)}km-${i+1}.gpx`;document.body.appendChild(a);a.click();
@@ -255,30 +342,44 @@ function gpx(r,i){
 }
 
 // Routes are kept per start, type and distance, so switching back is instant.
-const cache=new Map();let run=0;
+const cache=new Map(),parkTurn=new Map(),notes=new Map();let run=0,parkNote='';
 async function find(fresh){
   if(!km) return;
   if(!start){$('status').textContent='Set a start first: allow location, or tap the map.';return;}
   const key=start.join(',')+'|'+type+'|'+pref+'|'+km, my=++run;
   clearRoutes();
-  if(!fresh&&cache.has(key)){results=cache.get(key).slice();sel=0;draw();fit();done();return;}
+  if(!fresh&&cache.has(key)){results=cache.get(key).slice();parkNote=notes.get(key)||'';sel=0;draw();fit();done();return;}
   const base=Math.random()*360;
+  let picks=[];parkNote='';
+  if(pref==='parks'&&type==='loop'&&!prefFailed){
+    $('status').textContent='Looking for parks nearby…';
+    try{const parks=await findParks(start,km);if(my!==run)return;
+      if(!parks.length) parkNote=`No parks close enough for ${km} km here, so these use paths where they can.`;
+      const off=fresh?(parkTurn.get(key)||0)+3:0; parkTurn.set(key,off);
+      picks=parks.length?[0,1,2].map(i=>parks[(off+i)%parks.length]).filter((p,i,a)=>a.indexOf(p)===i):[];}
+    catch(err){parkNote='Could not look up parks right now, so these use paths where they can.';}
+  }
   for(let i=0;i<3;i++){
     if(my!==run) return;
     $('status').textContent=`Finding ${km} km route ${i+1} of 3…`;
-    try{const r=await findOne(start,km,type,base+i*120,pref);if(my!==run)return;results.push(r);sel=0;draw();}
+    try{
+      let r=null;
+      if(picks[i]) try{r=await parkRun(start,km,picks[i]);}catch(err){if(err instanceof TypeError) prefFailed=true;}
+      if(!r) r=await findOne(start,km,type,picks.length?bearing(start,picks[i%picks.length].c)+(i>=picks.length?40*i:0):base+i*120,pref);
+      if(my!==run)return;results.push(r);sel=0;draw();}
     catch(err){if(my===run)$('status').textContent='Problem: '+err.message;}
   }
   if(my!==run) return;
   results.sort((a,b)=>Math.abs(a.km-km)-Math.abs(b.km-km));sel=0;
-  if(results.length){cache.set(key,results.slice());draw();fit();done();}
+  if(results.length){cache.set(key,results.slice());notes.set(key,parkNote);draw();fit();done();}
   else $('status').textContent='No routes found here. Try another distance or start.';
 }
 function fit(){if(lines.length)map.fitBounds(L.featureGroup(lines).getBounds(),{padding:[30,30]});}
 function done(){$('again').hidden=false;
   const off=results.some(r=>r&&Math.abs(r.km-km)/km>0.2);
   $('status').textContent=`${results.length} routes of about ${km} km`+(pref!=='any'&&prefFailed?' (your preference could not be applied, so these are the most direct ways)':'')+'. Tap one to focus it.'
-    +(off?(pref==='any'?' Some run longer or shorter here.':' Few good ways here, so some run longer or shorter. Any way gets closer to the distance.'):'');}
+    +(off?(pref==='any'?' Some run longer or shorter here.':' Few good ways here, so some run longer or shorter. Any way gets closer to the distance.'):'')
+    +(pref==='parks'&&type==='loop'&&parkNote?' '+parkNote:'');}
 
 locate();
 }
