@@ -83,6 +83,13 @@ body.running .mapwrap{min-height:0;padding-bottom:240px}
 .ghost{min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;font:700 15px Archivo,system-ui;padding:0 14px;cursor:pointer}
 body[data-step=plan] #routesS,body[data-step=plan] #routesTop,body[data-step=routes] #planS{display:none}
 body[data-step=routes] #status{margin-top:0}
+body[data-step=plan] .mapwrap{display:none}
+body[data-step=plan] .panel{flex:1 1 auto;max-height:none}
+body[data-step=plan] #status:empty{display:none}
+#pickS,body[data-step=pick] #planS,body[data-step=pick] #routesS,body[data-step=pick] #routesTop,body[data-step=pick] #status,body[data-step=pick] .foot{display:none}
+body[data-step=pick] #pickS{display:block}
+body[data-step=pick] #pickS .sheetTop{margin:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
 #runbox .stats.small{margin-top:8px}#runbox .stats.small b{font-size:20px}
 .over{position:fixed;inset:0;z-index:2500;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.25)}
 .over[hidden]{display:none}
@@ -131,9 +138,11 @@ body[data-step=routes] #status{margin-top:0}
 </div></div>
 <div class="panel">
   <div class="sheetTop" id="routesTop"><button id="back" type="button" class="ghost">‹ Change</button><b id="sumLine"></b></div>
+  <section id="pickS"><div class="sheetTop"><b>Tap the map where you want to start.</b><button id="pickX" type="button" class="ghost">Cancel</button></div></section>
   <section id="planS">
   <h2>Where and how far?</h2>
   <p id="from">From: <b id="where">Finding you…</b></p>
+  <div class="two"><button id="meBtn" type="button" class="ghost">◎ My location</button><button id="pickBtn" type="button" class="ghost">Pick on map</button></div>
   <form id="search" role="search" autocomplete="off">
     <input id="q" type="search" enterkeyhint="search" placeholder="Search a place to start from" aria-label="Search a place to start from">
     <button id="qgo" type="submit">Search</button>
@@ -144,7 +153,7 @@ body[data-step=routes] #status{margin-top:0}
   <div id="dists" class="dists" role="group" aria-label="Distance"></div>
   <button id="find" type="button">Find routes</button>
   </section>
-  <p id="status" role="status">Tip: tap the map to start somewhere else.</p>
+  <p id="status" role="status"></p>
   <section id="routesS">
   <div id="list"></div>
   <button id="go" hidden>Start run</button>
@@ -364,14 +373,15 @@ let start=null,startMark=null,lines=[],results=[],sel=0,spots=[];
 function setStart(ll,label){start=ll;
   if(startMark) startMark.setLatLng(ll); else startMark=L.circleMarker(ll,{radius:9,color:'#fff',weight:3,fillColor:'#0f3d2e',fillOpacity:1}).addTo(map);
   $('where').textContent=label; }
-map.on('click',e=>{if(runS)return;setStart([e.latlng.lat,e.latlng.lng],'the spot you tapped');run++;clearRoutes();refresh();});
+map.on('click',e=>{if(runS||step==='plan')return;const was=step;setStart([e.latlng.lat,e.latlng.lng],'the spot you tapped');run++;clearRoutes();
+  if(was==='pick'){setStep('plan');syncFind();$('status').textContent='';}else refresh();});
 function locate(){
   if(!navigator.geolocation){$('where').textContent='Location not available';return;}
   $('where').textContent='Finding you…';
   navigator.geolocation.getCurrentPosition(p=>{const ll=[p.coords.latitude,p.coords.longitude];setStart(ll,'your location');map.setView(ll,15);run++;clearRoutes();refresh();},
     ()=>{if(!start)$('where').textContent='not set yet. Search a place or tap the map';},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});
 }
-$('locate').onclick=locate;
+$('locate').onclick=locate;$('meBtn').onclick=locate;
 
 // ---- place search: OpenStreetMap Nominatim, with Photon (komoot) as a fallback. One search a second, no search-as-you-type ----
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -455,6 +465,8 @@ $('find').onclick=()=>{if(!chosen())return;
   $('sumLine').textContent=`${type==='loop'?'Loop':'Out & back'} · ${goalText()} · ${PREFN[pref]}`;setStep('routes');find(false);};
 $('back').onclick=()=>{run++;clearRoutes();setStep('plan');syncFind();$('status').textContent='Change what you want, then Find routes.';};
 setStep('plan');syncFind();
+$('pickBtn').onclick=()=>{setStep('pick');setTimeout(()=>{if(start)map.setView(start,15);},80);};
+$('pickX').onclick=()=>setStep('plan');
 
 function paceMin(){const m=/^(\d{1,2})(?::(\d{1,2}))?$/.exec($('pace').value.trim());return m?(+m[1])+(+(m[2]||0))/60:6;}
 function fmtTime(min){const h=Math.floor(min/60),m=Math.round(min%60);return h?`${h} h ${m} min`:`${m} min`;}
