@@ -526,7 +526,7 @@ async function find(fresh){
   if(results.length){cache.set(key,results.slice());notes.set(key,parkNote);draw();fit();done();}
   else $('status').textContent='No routes found here. Try another '+(by==='time'?'time':'distance')+' or start.';
 }
-function fit(){if(lines.length)map.fitBounds(L.featureGroup(lines).getBounds(),{padding:[30,30]});}
+function fit(){if(!lines.length)return;map.invalidateSize();map.fitBounds(L.featureGroup(lines).getBounds(),{padding:[30,30]});}
 function done(){$('again').hidden=false;
   const T=goal(), off=results.some(r=>r&&Math.abs(r.km-T)/T>0.2);
   $('status').textContent=`${results.length} routes of about ${goalText()}`+(by==='time'?` (${T.toFixed(1)} km at your pace)`:'')+(pref!=='any'&&prefFailed?' (your preference could not be applied, so these are the most direct ways)':'')+'. Tap one to focus it.'
@@ -626,7 +626,7 @@ function thin(tr){const out=[];let last=null;
   for(const [lng,lat] of tr){const q=[+lat.toFixed(5),+lng.toFixed(5)];if(!last||kmBetween(last,q)>=0.02){out.push(q);last=q;}}
   if(tr.length){const e=tr[tr.length-1];out.push([+e[1].toFixed(5),+e[0].toFixed(5)]);}
   return out;}
-function loadHist(){try{const h=JSON.parse(store.get('runs','[]'));return Array.isArray(h)?h:[];}catch(e){return [];}}
+function loadHist(){try{const h=JSON.parse(store.get('runs','[]'));return Array.isArray(h)?h.filter(r=>r&&+r.km>=0.01):[];}catch(e){return [];}}
 function saveHist(rec){const h=loadHist();h.unshift(rec);
   try{localStorage.setItem('runs',JSON.stringify(h.slice(0,30)));return true;}
   catch(e){try{localStorage.setItem('runs',JSON.stringify(h.slice(0,10)));return true;}catch(e2){return false;}}}
