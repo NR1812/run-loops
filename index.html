@@ -17,6 +17,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,syste
 header{background:var(--green);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 header h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.01em}
 header h1 span{color:var(--acc)}
+#where{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#d6e6dc}
 #map{flex:1 1 auto;min-height:220px}
 #locate{position:absolute;right:12px;top:12px;z-index:500;width:44px;height:44px;border-radius:50%;border:0;background:var(--card);color:var(--ink);box-shadow:0 2px 10px #0004;font-size:20px;cursor:pointer}
 .mapwrap{position:relative;flex:1 1 auto;display:flex;min-height:42vh}
@@ -34,6 +35,14 @@ label{font-size:13px;color:var(--muted);font-weight:500}
 .dists button[aria-pressed=true] small{color:#fff}
 #again{width:100%;min-height:48px;margin-top:10px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:700 16px Archivo,system-ui;cursor:pointer}
 button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#search{display:flex;gap:8px;margin-bottom:8px}
+#q{flex:1;height:44px;font:16px Archivo,system-ui;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+#qgo{min-height:44px;border:0;border-radius:12px;background:var(--green);color:#fff;font:700 16px Archivo,system-ui;padding:0 14px;cursor:pointer}
+#places{display:grid;gap:6px;margin-bottom:10px}
+#places:empty{display:none}
+#places button{text-align:start;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font:15px/1.3 Archivo,system-ui;cursor:pointer}
+#places button b{display:block;font-weight:700}
+#places button span{font-size:13px;color:var(--muted)}
 #status{font-size:14px;color:var(--muted);margin:8px 0 0;min-height:20px}
 #list{display:grid;gap:8px;margin-top:10px}
 .res{display:flex;align-items:center;gap:12px;padding:10px 12px;border:2px solid var(--line);border-radius:14px;cursor:pointer;background:var(--bg)}
@@ -53,6 +62,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 <div class="main">
 <div class="mapwrap"><div id="map"></div><button id="locate" aria-label="Use my location" title="Use my location">◎</button></div>
 <div class="panel">
+  <form id="search" role="search" autocomplete="off">
+    <input id="q" type="search" enterkeyhint="search" placeholder="Search a place to start from" aria-label="Search a place to start from">
+    <button id="qgo" type="submit">Search</button>
+  </form>
+  <div id="places" role="listbox" aria-label="Places found"></div>
   <div class="row">
     <div class="seg" role="group" aria-label="Route type"><button id="tLoop" aria-pressed="true">Loop</button><button id="tOut" aria-pressed="false">Out &amp; back</button></div>
     <label for="pace" style="margin-left:auto">Pace /km</label><input id="pace" value="6:00" inputmode="numeric" aria-label="Pace in minutes per km">
@@ -61,7 +75,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
   <p id="status" role="status">Pick a distance to get 3 routes. Tap the map to start somewhere else.</p>
   <div id="list"></div>
   <button id="again" hidden>Show 3 other routes</button>
-  <p class="foot">Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Routing by <a href="https://routing.openstreetmap.de/about.html">FOSSGIS OSRM</a> (foot profile). Something wrong on the map? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>. Routes are suggestions: check traffic and safety as you run.</p>
+  <p class="foot">Map data and place search © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Routing by <a href="https://routing.openstreetmap.de/about.html">FOSSGIS OSRM</a> (foot profile). Something wrong on the map? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>. Routes are suggestions: check traffic and safety as you run.</p>
 </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -121,6 +135,35 @@ function locate(){
     ()=>{if(!start)$('where').textContent='Tap the map to set a start';},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});
 }
 $('locate').onclick=locate;
+
+// ---- place search (OpenStreetMap Nominatim: one request a second, no search-as-you-type) ----
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let found=[],lastQ=0;
+$('search').onsubmit=async e=>{
+  e.preventDefault();
+  const q=$('q').value.trim(); if(!q) return;
+  const wait=1100-(Date.now()-lastQ); if(wait>0) await sleep(wait); lastQ=Date.now();
+  $('places').innerHTML='';$('qgo').disabled=true;$('status').textContent='Searching…';
+  try{
+    const b=map.getBounds(), lang=(navigator.languages||[navigator.language||'en']).join(',');
+    const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q='+encodeURIComponent(q)
+      +'&accept-language='+encodeURIComponent(lang)+'&viewbox='+[b.getWest(),b.getNorth(),b.getEast(),b.getSouth()].map(n=>n.toFixed(4)).join(',');
+    const res=await fetch(url); if(!res.ok) throw new Error('Search answered '+res.status);
+    found=await res.json();
+    if(!found.length){$('status').textContent='No place found. Try other words, or tap the map.';return;}
+    $('places').innerHTML=found.map((p,i)=>{const parts=String(p.display_name).split(', ');
+      return `<button type="button" data-p="${i}"><b>${esc(parts[0])}</b><span>${esc(parts.slice(1,4).join(', '))}</span></button>`}).join('');
+    $('status').textContent='Pick the place you meant.';
+  }catch(err){$('status').textContent='Problem: '+err.message;}
+  finally{$('qgo').disabled=false;}
+};
+$('places').onclick=e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  const p=found[+b.dataset.p], ll=[+p.lat,+p.lon];
+  $('places').innerHTML='';$('q').blur();
+  setStart(ll,String(p.display_name).split(', ')[0]);map.setView(ll,15);run++;clearRoutes();
+  if(km) find(false); else $('status').textContent='Now pick a distance.';
+};
 
 // ---- controls ----
 const DISTS=[3,5,8,10];
