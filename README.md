@@ -7,6 +7,7 @@ A small web app that suggests running routes near you.
 - See the estimated time at your pace, and save any route as a GPX file for your watch.
 - Uses your location, or search a place or tap the map to start somewhere else.
 - Prefer parks & paths, streets, or any way (the most direct walking route). With parks & paths, a loop runs to a nearby park and laps it (parks found with the Overpass API).
+- Pick routes by distance (3, 5, 8 or 10 km) or by time (20, 30, 45 or 60 minutes at your pace).
 
 Open it at https://nr1812.github.io/run-loops/ (GitHub Pages). On iPhone, use Share > Add to Home Screen.
 

@@ -27,7 +27,7 @@ label{font-size:13px;color:var(--muted);font-weight:500}
 .seg button{min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;font:inherit;font-weight:700;cursor:pointer;padding:0 14px}
 .seg button[aria-pressed=true]{background:var(--green);color:#fff;border-color:var(--green)}
 .seg{display:flex;flex-wrap:nowrap}
-#pref{flex:1}#pref button{flex:1;padding:0 8px;font-size:15px}.seg button{border-radius:0}.seg button:first-child{border-radius:12px 0 0 12px}.seg button:last-child{border-radius:0 12px 12px 0}
+#pref,#by{flex:1}#pref button,#by button{flex:1;padding:0 8px;font-size:15px}.seg button{border-radius:0}.seg button:first-child{border-radius:12px 0 0 12px}.seg button:last-child{border-radius:0 12px 12px 0}
 #pace{width:84px;height:44px;font:16px Archivo,system-ui;text-align:center;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
 .dists{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .dists button{min-height:60px;border:2px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:800 22px Archivo,system-ui;cursor:pointer}
@@ -77,8 +77,12 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
     <label id="prefL">Prefer</label>
     <div class="seg" id="pref" role="group" aria-labelledby="prefL"><button data-p="parks">Parks &amp; paths</button><button data-p="streets">Streets</button><button data-p="any">Any way</button></div>
   </div>
+  <div class="row">
+    <label id="byL">Choose by</label>
+    <div class="seg" id="by" role="group" aria-labelledby="byL"><button data-b="km">Distance</button><button data-b="time">Time</button></div>
+  </div>
   <div id="dists" class="dists" role="group" aria-label="Distance"></div>
-  <p id="status" role="status">Pick a distance to get 3 routes. Tap the map to start somewhere else.</p>
+  <p id="status" role="status">Pick a distance or a time to get 3 routes. Tap the map to start somewhere else.</p>
   <div id="list"></div>
   <button id="again" hidden>Show 3 other routes</button>
   <p class="foot">Map data and place search © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (search by Nominatim or <a href="https://photon.komoot.io">Photon</a>). Walking routes by FOSSGIS <a href="https://routing.openstreetmap.de/about.html">OSRM</a> and <a href="https://valhalla.github.io/valhalla/">Valhalla</a>. Parks found with the <a href="https://wiki.openstreetmap.org/wiki/Overpass_API">Overpass API</a>. Something wrong on the map? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>. Routes are suggestions: check traffic and safety as you run.</p>
@@ -250,11 +254,11 @@ let start=null,startMark=null,lines=[],results=[],sel=0;
 function setStart(ll,label){start=ll;
   if(startMark) startMark.setLatLng(ll); else startMark=L.circleMarker(ll,{radius:9,color:'#fff',weight:3,fillColor:'#0f3d2e',fillOpacity:1}).addTo(map);
   $('where').textContent=label; }
-map.on('click',e=>{setStart([e.latlng.lat,e.latlng.lng],'Start set on map');run++;clearRoutes();if(km)find(false);});
+map.on('click',e=>{setStart([e.latlng.lat,e.latlng.lng],'Start set on map');run++;clearRoutes();if(chosen())find(false);});
 function locate(){
   if(!navigator.geolocation){$('where').textContent='Location not available';return;}
   $('where').textContent='Finding you…';
-  navigator.geolocation.getCurrentPosition(p=>{const ll=[p.coords.latitude,p.coords.longitude];setStart(ll,'Starting from you');map.setView(ll,15);run++;clearRoutes();if(km)find(false);},
+  navigator.geolocation.getCurrentPosition(p=>{const ll=[p.coords.latitude,p.coords.longitude];setStart(ll,'Starting from you');map.setView(ll,15);run++;clearRoutes();if(chosen())find(false);},
     ()=>{if(!start)$('where').textContent='Tap the map to set a start';},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});
 }
 $('locate').onclick=locate;
@@ -294,24 +298,39 @@ $('places').onclick=e=>{
   const p=found[+b.dataset.p], ll=[p.lat,p.lon];
   $('places').innerHTML='';$('q').blur();
   setStart(ll,p.name);map.setView(ll,15);run++;clearRoutes();
-  if(km) find(false); else $('status').textContent='Now pick a distance.';
+  if(chosen()) find(false); else $('status').textContent=by==='time'?'Now pick a time.':'Now pick a distance.';
 };
 
 // ---- controls ----
 const DISTS=[3,5,8,10];
+const TIMES=[20,30,45,60];
 let type=store.get('type','loop'), km=+store.get('km','0')||0; if(!DISTS.includes(km)) km=0;
+let by=store.get('by','km')==='time'?'time':'km', mins=+store.get('mins','0')||0; if(!TIMES.includes(mins)) mins=0;
+// What the person picked (km or minutes), the distance to aim for, and how to say it.
+const chosen=()=>by==='time'?mins:km;
+const goal=()=>by==='time'?Math.round(mins/paceMin()*10)/10:km;
+const goalText=()=>by==='time'?`${mins} min`:`${km} km`;
 $('pace').value=store.get('pace','6:00');
-$('dists').innerHTML=DISTS.map(k=>`<button data-k="${k}" aria-pressed="false">${k}<small>km</small></button>`).join('');
-function syncDists(){for(const c of $('dists').children) c.setAttribute('aria-pressed',String(+c.dataset.k===km));}
-$('dists').onclick=e=>{const b=e.target.closest('button');if(!b)return;km=+b.dataset.k;store.set('km',String(km));syncDists();find(false);};
+function renderDists(){
+  const list=by==='time'?TIMES:DISTS, unit=by==='time'?'min':'km';
+  $('dists').setAttribute('aria-label',by==='time'?'Time':'Distance');
+  $('dists').innerHTML=list.map(k=>`<button data-k="${k}" aria-pressed="false">${k}<small>${unit}</small></button>`).join('');
+  for(const b of $('by').children) b.setAttribute('aria-pressed',String(b.dataset.b===by));
+  syncDists();}
+function syncDists(){for(const c of $('dists').children) c.setAttribute('aria-pressed',String(+c.dataset.k===chosen()));}
+$('dists').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  if(by==='time'){mins=+b.dataset.k;store.set('mins',String(mins));}else{km=+b.dataset.k;store.set('km',String(km));}
+  syncDists();find(false);};
+$('by').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.b===by)return;by=b.dataset.b;store.set('by',by);renderDists();
+  run++;clearRoutes();if(chosen())find(false);else $('status').textContent=by==='time'?'Pick how long you want to run.':'Pick a distance.';};
 $('again').onclick=()=>find(true);
-$('pace').onchange=()=>{store.set('pace',$('pace').value);if(results.length)draw();};
+$('pace').onchange=()=>{store.set('pace',$('pace').value);if(by==='time'&&chosen())find(false);else if(results.length)draw();};
 let pref=store.get('pref','parks');
 function setPref(p){pref=p;store.set('pref',p);for(const b of $('pref').children) b.setAttribute('aria-pressed',String(b.dataset.p===p));}
-$('pref').onclick=e=>{const b=e.target.closest('button');if(!b)return;setPref(b.dataset.p);if(km)find(false);};
+$('pref').onclick=e=>{const b=e.target.closest('button');if(!b)return;setPref(b.dataset.p);if(chosen())find(false);};
 function setType(t){type=t;store.set('type',t);$('tLoop').setAttribute('aria-pressed',t==='loop');$('tOut').setAttribute('aria-pressed',t==='out');}
-$('tLoop').onclick=()=>{setType('loop');if(km)find(false);};$('tOut').onclick=()=>{setType('out');if(km)find(false);};
-setType(type);setPref(pref);syncDists();
+$('tLoop').onclick=()=>{setType('loop');if(chosen())find(false);};$('tOut').onclick=()=>{setType('out');if(chosen())find(false);};
+setType(type);setPref(pref);renderDists();
 
 function paceMin(){const m=/^(\d{1,2})(?::(\d{1,2}))?$/.exec($('pace').value.trim());return m?(+m[1])+(+(m[2]||0))/60:6;}
 function fmtTime(min){const h=Math.floor(min/60),m=Math.round(min%60);return h?`${h} h ${m} min`:`${m} min`;}
@@ -344,41 +363,42 @@ function gpx(r,i){
 // Routes are kept per start, type and distance, so switching back is instant.
 const cache=new Map(),parkTurn=new Map(),notes=new Map();let run=0,parkNote='';
 async function find(fresh){
-  if(!km) return;
+  if(!chosen()) return;
+  const T=goal();
   if(!start){$('status').textContent='Set a start first: allow location, or tap the map.';return;}
-  const key=start.join(',')+'|'+type+'|'+pref+'|'+km, my=++run;
+  const key=start.join(',')+'|'+type+'|'+pref+'|'+T, my=++run;
   clearRoutes();
   if(!fresh&&cache.has(key)){results=cache.get(key).slice();parkNote=notes.get(key)||'';sel=0;draw();fit();done();return;}
   const base=Math.random()*360;
   let picks=[];parkNote='';
   if(pref==='parks'&&type==='loop'&&!prefFailed){
     $('status').textContent='Looking for parks nearby…';
-    try{const parks=await findParks(start,km);if(my!==run)return;
-      if(!parks.length) parkNote=`No parks close enough for ${km} km here, so these use paths where they can.`;
+    try{const parks=await findParks(start,T);if(my!==run)return;
+      if(!parks.length) parkNote=`No parks close enough for ${goalText()} here, so these use paths where they can.`;
       const off=fresh?(parkTurn.get(key)||0)+3:0; parkTurn.set(key,off);
       picks=parks.length?[0,1,2].map(i=>parks[(off+i)%parks.length]).filter((p,i,a)=>a.indexOf(p)===i):[];}
     catch(err){parkNote='Could not look up parks right now, so these use paths where they can.';}
   }
   for(let i=0;i<3;i++){
     if(my!==run) return;
-    $('status').textContent=`Finding ${km} km route ${i+1} of 3…`;
+    $('status').textContent=`Finding ${goalText()} route ${i+1} of 3…`;
     try{
       let r=null;
-      if(picks[i]) try{r=await parkRun(start,km,picks[i]);}catch(err){if(err instanceof TypeError) prefFailed=true;}
-      if(!r) r=await findOne(start,km,type,picks.length?bearing(start,picks[i%picks.length].c)+(i>=picks.length?40*i:0):base+i*120,pref);
+      if(picks[i]) try{r=await parkRun(start,T,picks[i]);}catch(err){if(err instanceof TypeError) prefFailed=true;}
+      if(!r) r=await findOne(start,T,type,picks.length?bearing(start,picks[i%picks.length].c)+(i>=picks.length?40*i:0):base+i*120,pref);
       if(my!==run)return;results.push(r);sel=0;draw();}
     catch(err){if(my===run)$('status').textContent='Problem: '+err.message;}
   }
   if(my!==run) return;
-  results.sort((a,b)=>Math.abs(a.km-km)-Math.abs(b.km-km));sel=0;
+  results.sort((a,b)=>Math.abs(a.km-T)-Math.abs(b.km-T));sel=0;
   if(results.length){cache.set(key,results.slice());notes.set(key,parkNote);draw();fit();done();}
-  else $('status').textContent='No routes found here. Try another distance or start.';
+  else $('status').textContent='No routes found here. Try another '+(by==='time'?'time':'distance')+' or start.';
 }
 function fit(){if(lines.length)map.fitBounds(L.featureGroup(lines).getBounds(),{padding:[30,30]});}
 function done(){$('again').hidden=false;
-  const off=results.some(r=>r&&Math.abs(r.km-km)/km>0.2);
-  $('status').textContent=`${results.length} routes of about ${km} km`+(pref!=='any'&&prefFailed?' (your preference could not be applied, so these are the most direct ways)':'')+'. Tap one to focus it.'
-    +(off?(pref==='any'?' Some run longer or shorter here.':' Few good ways here, so some run longer or shorter. Any way gets closer to the distance.'):'')
+  const T=goal(), off=results.some(r=>r&&Math.abs(r.km-T)/T>0.2);
+  $('status').textContent=`${results.length} routes of about ${goalText()}`+(by==='time'?` (${T.toFixed(1)} km at your pace)`:'')+(pref!=='any'&&prefFailed?' (your preference could not be applied, so these are the most direct ways)':'')+'. Tap one to focus it.'
+    +(off?(pref==='any'?' Some run longer or shorter here.':' Few good ways here, so some run longer or shorter. Any way gets closer to what you picked.'):'')
     +(pref==='parks'&&type==='loop'&&parkNote?' '+parkNote:'');}
 
 locate();
