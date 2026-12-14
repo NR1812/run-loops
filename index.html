@@ -52,6 +52,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 .res b{font-size:20px;font-weight:800}
 .res .meta{flex:1;font-size:14px;color:var(--muted)}
 .res .meta em{display:block;font-style:normal;color:var(--ink);font-weight:600}
+.res .meta i{display:block;font-style:normal;font-size:13px}
+.res .meta i.ok{color:light-dark(#1f7a45,#6fd39a)}.res .meta i.warn{color:light-dark(#a34a00,#ffb070)}
+.spot a{font-weight:700}
 .res button{min-height:40px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;font:700 14px Archivo,system-ui;padding:0 12px;cursor:pointer}
 .foot{font-size:13px;color:var(--muted);margin-top:12px}
 .foot a{color:inherit}
@@ -85,7 +88,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
   <p id="status" role="status">Pick a distance or a time to get 3 routes. Tap the map to start somewhere else.</p>
   <div id="list"></div>
   <button id="again" hidden>Show 3 other routes</button>
-  <p class="foot">Map data and place search © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (search by Nominatim or <a href="https://photon.komoot.io">Photon</a>). Walking routes by FOSSGIS <a href="https://routing.openstreetmap.de/about.html">OSRM</a> and <a href="https://valhalla.github.io/valhalla/">Valhalla</a>. Parks found with the <a href="https://wiki.openstreetmap.org/wiki/Overpass_API">Overpass API</a>. Something wrong on the map? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>. Routes are suggestions: check traffic and safety as you run.</p>
+  <p class="foot">Map data and place search © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (search by Nominatim or <a href="https://photon.komoot.io">Photon</a>). Walking routes by FOSSGIS <a href="https://routing.openstreetmap.de/about.html">OSRM</a> and <a href="https://valhalla.github.io/valhalla/">Valhalla</a>. Parks found with the <a href="https://wiki.openstreetmap.org/wiki/Overpass_API">Overpass API</a>. Route checks are from the map, not from someone who ran there. Something wrong on the map? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>. Routes are suggestions: check traffic and safety as you run.</p>
 </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -120,8 +123,9 @@ async function route(pts){
 // Valhalla (FOSSGIS) walking routes, tuned by preference. "Any way" uses OSRM above.
 const VALHALLA='https://valhalla1.openstreetmap.de/route';
 const PREFS={
-  parks:{walkway_factor:0.3,use_tracks:1,use_living_streets:0.8,sidewalk_factor:1.3,service_factor:1.5,use_hills:0.6},
-  streets:{walkway_factor:3,use_tracks:0,use_living_streets:1,sidewalk_factor:0.8,alley_factor:1.5}
+  parks:{walkway_factor:0.3,use_tracks:1,use_living_streets:0.8,sidewalk_factor:1.3,service_factor:1.5,use_hills:0.6,step_penalty:60,max_hiking_difficulty:1},
+  streets:{walkway_factor:3,use_tracks:0,use_living_streets:1,sidewalk_factor:0.8,alley_factor:1.5,step_penalty:60,max_hiking_difficulty:1},
+  any:{step_penalty:60,max_hiking_difficulty:1}
 };
 function decode6(str){const out=[];let i=0,lat=0,lng=0;
   while(i<str.length){for(const k of [0,1]){let r=0,sh=0,b;do{b=str.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);const d=(r&1)?~(r>>1):(r>>1);if(k===0)lat+=d;else lng+=d;}
@@ -139,7 +143,7 @@ async function valhalla(pts,pref,type){
 }
 let prefFailed=false;
 async function routeBy(pts,pref,type){
-  if(pref==='any'||prefFailed) return route(pts);
+  if(prefFailed) return route(pts);
   try{return await valhalla(pts,pref,type);}
   catch(err){if(err instanceof TypeError){prefFailed=true;return route(pts);} throw err;}
 }
@@ -246,11 +250,55 @@ async function parkRun(start,target,p){
   return {km:best.km,coords,label:best.n>1?`${best.n} laps of ${nm}`:`Lap of ${nm}`};
 }
 
+
+// ---- runnable check: ask Valhalla what each stretch of the route is (stairs, busy road, surface) ----
+function enc6(pts){let o='',pl=0,pn=0;const e=v=>{v=v<0?~(v<<1):(v<<1);let t='';while(v>=32){t+=String.fromCharCode((32|(v&31))+63);v>>=5;}return t+String.fromCharCode(v+63);};
+  for(const [lng,lat] of pts){const a=Math.round(lat*1e6),b=Math.round(lng*1e6);o+=e(a-pl)+e(b-pn);pl=a;pn=b;}return o;}
+const BUSY=['trunk','primary','secondary'];
+async function checkRoute(r){
+  // thin the line a little so the request stays small
+  const pts=[];for(const c of r.coords){const q=pts[pts.length-1];if(!q||kmBetween([q[1],q[0]],[c[1],c[0]])>0.004)pts.push(c);}
+  const body=JSON.stringify({encoded_polyline:enc6(pts),costing:'pedestrian',shape_match:'walk_or_snap',
+    filters:{attributes:['edge.length','edge.use','edge.road_class','edge.surface','edge.sidewalk','edge.sac_scale','edge.begin_shape_index','edge.end_shape_index','shape'],action:'include'}});
+  const url=VALHALLA.replace(/\/route$/,'/trace_attributes');
+  const wait=1100-(Date.now()-last); if(wait>0) await sleep(wait); last=Date.now();
+  const res=body.length<6000?await fetch(url+'?json='+encodeURIComponent(body)):await fetch(url,{method:'POST',body,headers:{'Content-Type':'text/plain'}});
+  const j=await res.json().catch(()=>({}));
+  if(!res.ok||!j.edges) throw new Error(j.error||'check failed');
+  const shape=j.shape?decode6(j.shape):[];
+  const at=i=>shape[Math.min(i,shape.length-1)];
+  const out={stairs:0,busy:0,rough:0,hard:0,spots:[]};let prev=null;
+  for(const e of j.edges){
+    const len=e.length||0, mid=at(Math.round(((e.begin_shape_index||0)+(e.end_shape_index||0))/2));
+    let kind=null;
+    if(e.use==='steps') kind='stairs';
+    else if(e.road_class==='motorway'||e.surface==='impassable'||(e.sac_scale||0)>=2) kind='hard';
+    else if(e.use==='road'&&BUSY.includes(e.road_class)&&!e.sidewalk) kind='busy';
+    if(['dirt','gravel','path'].includes(e.surface)||e.use==='track'||e.use==='mountain_bike') out.rough+=len;
+    if(kind==='busy') out.busy+=len; if(kind==='hard') out.hard+=len;
+    if(kind&&!(prev&&prev.kind===kind)){ if(kind==='stairs') out.stairs++; if(mid) out.spots.push({kind,ll:[mid[1],mid[0]]}); }
+    prev=kind?{kind}:null;
+  }
+  out.score=out.busy*3+out.stairs*0.3+out.hard*8;
+  out.clear=out.busy<0.05&&out.stairs===0&&out.hard===0;
+  return out;
+}
+function checkText(c){
+  if(!c) return {cls:'',t:'Not checked'};
+  if(c.clear) return {cls:'ok',t:'✓ Sidewalks and paths all the way'+(c.rough>0.3?`, ${c.rough.toFixed(1)} km unpaved`:'')};
+  const bits=[];
+  if(c.hard>0) bits.push('a hard or closed stretch');
+  if(c.busy>=0.05) bits.push(`${c.busy.toFixed(1)} km on a busy road with no sidewalk`);
+  if(c.stairs) bits.push(c.stairs===1?'1 set of stairs':`${c.stairs} sets of stairs`);
+  if(c.rough>0.3) bits.push(`${c.rough.toFixed(1)} km unpaved`);
+  return {cls:'warn',t:'⚠ '+bits.join(', ')};
+}
+
 // ---- map ----
 const map=L.map('map',{zoomControl:false}).setView([31.5,34.9],7);
 L.control.zoom({position:'bottomright'}).addTo(map);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
-let start=null,startMark=null,lines=[],results=[],sel=0;
+let start=null,startMark=null,lines=[],results=[],sel=0,spots=[];
 function setStart(ll,label){start=ll;
   if(startMark) startMark.setLatLng(ll); else startMark=L.circleMarker(ll,{radius:9,color:'#fff',weight:3,fillColor:'#0f3d2e',fillOpacity:1}).addTo(map);
   $('where').textContent=label; }
@@ -334,16 +382,20 @@ setType(type);setPref(pref);renderDists();
 
 function paceMin(){const m=/^(\d{1,2})(?::(\d{1,2}))?$/.exec($('pace').value.trim());return m?(+m[1])+(+(m[2]||0))/60:6;}
 function fmtTime(min){const h=Math.floor(min/60),m=Math.round(min%60);return h?`${h} h ${m} min`:`${m} min`;}
-function clearRoutes(){lines.forEach(l=>l.remove());lines=[];results=[];$('list').innerHTML='';$('again').hidden=true;}
+function clearRoutes(){lines.forEach(l=>l.remove());lines=[];spots.forEach(m=>m.remove());spots=[];results=[];$('list').innerHTML='';$('again').hidden=true;}
 
 function draw(){
   lines.forEach(l=>l.remove());
   lines=results.map((r,i)=>L.polyline(r.coords.map(c=>[c[1],c[0]]),{color:COLORS[i],weight:i===sel?6:4,opacity:i===sel?1:.45}).addTo(map));
   lines[sel]?.bringToFront();
+  spots.forEach(m=>m.remove());
+  const SPOT={stairs:'Stairs',busy:'Busy road, no sidewalk on the map',hard:'Hard or closed stretch'};
+  spots=(results[sel]?.check?.spots||[]).map(sp=>L.circleMarker(sp.ll,{radius:8,color:'#fff',weight:2,fillColor:sp.kind==='stairs'?'#e0a400':'#d93025',fillOpacity:1})
+    .bindPopup(`<div class="spot"><b>${SPOT[sp.kind]}</b><br><a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${sp.ll[0].toFixed(6)},${sp.ll[1].toFixed(6)}" target="_blank" rel="noopener">Look at it in Street View</a></div>`).addTo(map));
   const pace=paceMin();
   $('list').innerHTML=results.map((r,i)=>`<div class="res${i===sel?' on':''}" data-i="${i}" role="button" tabindex="0">
     <span class="dot" style="background:${COLORS[i]}"></span><b>${r.km.toFixed(1)} km</b>
-    <span class="meta">about ${fmtTime(r.km*pace)}${r.label?`<em>${esc(r.label)}</em>`:''}</span><button data-gpx="${i}">GPX</button></div>`).join('');
+    <span class="meta">about ${fmtTime(r.km*pace)}${r.label?`<em>${esc(r.label)}</em>`:''}${(()=>{const c=checkText(r.check);return `<i class="${c.cls}">${esc(c.t)}</i>`})()}</span><button data-gpx="${i}">GPX</button></div>`).join('');
 }
 $('list').onclick=e=>{
   const g=e.target.dataset?.gpx; if(g!==undefined){gpx(results[+g],+g);return;}
@@ -385,12 +437,21 @@ async function find(fresh){
     try{
       let r=null;
       if(picks[i]) try{r=await parkRun(start,T,picks[i]);}catch(err){if(err instanceof TypeError) prefFailed=true;}
-      if(!r) r=await findOne(start,T,type,picks.length?bearing(start,picks[i%picks.length].c)+(i>=picks.length?40*i:0):base+i*120,pref);
+      const b0=picks.length?bearing(start,picks[i%picks.length].c)+(i>=picks.length?40*i:0):base+i*120;
+      if(!r) r=await findOne(start,T,type,b0,pref);
+      // Check it is runnable; if not, try up to two other directions and keep the best.
+      const rank=x=>(x.check?x.check.score:1)+Math.abs(x.km-T)/T*2;
+      try{r.check=await checkRoute(r);}catch(err){r.check=null;}
+      for(let t=1;t<=2&&r.check&&!r.check.clear&&my===run;t++){
+        $('status').textContent=`Route ${i+1} has a hard spot, looking for a better one…`;
+        try{const alt=await findOne(start,T,type,b0+t*45*(t%2?1:-1),pref);alt.check=await checkRoute(alt);
+          if(rank(alt)<rank(r)) r=alt;}catch(err){break;}
+      }
       if(my!==run)return;results.push(r);sel=0;draw();}
     catch(err){if(my===run)$('status').textContent='Problem: '+err.message;}
   }
   if(my!==run) return;
-  results.sort((a,b)=>Math.abs(a.km-T)-Math.abs(b.km-T));sel=0;
+  results.sort((a,b)=>((a.check?.clear?0:1)-(b.check?.clear?0:1))||Math.abs(a.km-T)-Math.abs(b.km-T));sel=0;
   if(results.length){cache.set(key,results.slice());notes.set(key,parkNote);draw();fit();done();}
   else $('status').textContent='No routes found here. Try another '+(by==='time'?'time':'distance')+' or start.';
 }
@@ -399,7 +460,8 @@ function done(){$('again').hidden=false;
   const T=goal(), off=results.some(r=>r&&Math.abs(r.km-T)/T>0.2);
   $('status').textContent=`${results.length} routes of about ${goalText()}`+(by==='time'?` (${T.toFixed(1)} km at your pace)`:'')+(pref!=='any'&&prefFailed?' (your preference could not be applied, so these are the most direct ways)':'')+'. Tap one to focus it.'
     +(off?(pref==='any'?' Some run longer or shorter here.':' Few good ways here, so some run longer or shorter. Any way gets closer to what you picked.'):'')
-    +(pref==='parks'&&type==='loop'&&parkNote?' '+parkNote:'');}
+    +(pref==='parks'&&type==='loop'&&parkNote?' '+parkNote:'')
+    +(results.some(r=>r.check&&!r.check.clear)?' Tap a red or yellow dot on the map to see the spot.':'');}
 
 locate();
 }
