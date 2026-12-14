@@ -446,10 +446,10 @@ async function find(fresh){
   if(pref==='parks'&&type==='loop'&&!prefFailed){
     $('status').textContent='Looking for parks nearby…';
     try{const parks=await findParks(start,T);if(my!==run)return;
-      if(!parks.length) parkNote=`No parks close enough for ${goalText()} here, so these use paths where they can.`;
+      if(!parks.length) parkNote=`No parks close enough for ${goalText()} here, so these follow streets with sidewalks.`;
       const off=fresh?(parkTurn.get(key)||0)+3:0; parkTurn.set(key,off);
       picks=parks.length?[0,1,2].map(i=>parks[(off+i)%parks.length]).filter((p,i,a)=>a.indexOf(p)===i):[];}
-    catch(err){parkNote='Could not look up parks right now, so these use paths where they can.';}
+    catch(err){parkNote='Could not look up parks right now, so these follow streets with sidewalks.';}
   }
   for(let i=0;i<3;i++){
     if(my!==run) return;
@@ -458,13 +458,15 @@ async function find(fresh){
       let r=null;
       if(picks[i]) try{r=await parkRun(start,T,picks[i]);}catch(err){if(err instanceof TypeError) prefFailed=true;}
       const b0=picks.length?bearing(start,picks[i%picks.length].c)+(i>=picks.length?40*i:0):base+i*120;
-      if(!r) r=await findOne(start,T,type,b0,pref);
+      // Parks mode with no park for this route: fall back to streets.
+      const rp=(pref==='parks'&&type==='loop'&&!r)?'streets':pref;
+      if(!r) r=await findOne(start,T,type,b0,rp);
       // Check it is runnable; if not, try up to two other directions and keep the best.
       const rank=x=>(x.check?x.check.score:1)+Math.abs(x.km-T)/T*2;
       try{r.check=await checkRoute(r);}catch(err){r.check=null;}
       for(let t=1;t<=2&&r.check&&!r.check.clear&&my===run;t++){
         $('status').textContent=`Route ${i+1} has a hard spot, looking for a better one…`;
-        try{const alt=await findOne(start,T,type,b0+t*45*(t%2?1:-1),pref);alt.check=await checkRoute(alt);
+        try{const alt=await findOne(start,T,type,b0+t*45*(t%2?1:-1),r.label?pref:rp);alt.check=await checkRoute(alt);
           if(rank(alt)<rank(r)) r=alt;}catch(err){break;}
       }
       if(my!==run)return;results.push(r);sel=0;draw();}
