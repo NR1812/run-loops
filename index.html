@@ -99,6 +99,12 @@ body[data-step=routes] #status{margin-top:0}
 .hrun{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:start;padding:12px;margin-bottom:8px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:15px Archivo,system-ui;cursor:pointer}
 .hrun b{font-size:18px}.hrun span{color:var(--muted)}
 .muted{color:var(--muted);font-size:14px}
+#setOpen{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:4px 0 10px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font:600 15px Archivo,system-ui;cursor:pointer;text-align:start}
+#setOpen span:first-child{font-size:18px}
+#by{margin-bottom:10px}
+.seg.full{display:flex}.seg.full button{flex:1;padding:0 6px}
+.lab{margin:14px 0 6px;font-size:14px;color:var(--muted);font-weight:600}
+#setbox #pace{width:120px}
 </style>
 </head>
 <body>
@@ -113,6 +119,16 @@ body[data-step=routes] #status{margin-top:0}
 </div>
 <div id="sumbox" class="over" hidden role="dialog" aria-labelledby="sumT"><div class="sheet" id="sumIn"></div></div>
 <div id="histbox" class="over" hidden role="dialog" aria-labelledby="histT"><div class="sheet"><div class="sheetTop"><h2 id="histT">My runs</h2><button id="histX" type="button" class="ghost">Close</button></div><div id="histIn"></div></div></div>
+<div id="setbox" class="over" hidden role="dialog" aria-labelledby="setT"><div class="sheet">
+  <div class="sheetTop"><h2 id="setT">Settings</h2></div>
+  <p class="lab" id="typeL">Route</p>
+  <div class="seg full" role="group" aria-labelledby="typeL"><button id="tLoop" aria-pressed="true">Loop</button><button id="tOut" aria-pressed="false">Out &amp; back</button></div>
+  <p class="lab" id="prefL">Prefer</p>
+  <div class="seg full" id="pref" role="group" aria-labelledby="prefL"><button data-p="parks">Parks &amp; paths</button><button data-p="streets">Streets</button><button data-p="any">Any way</button></div>
+  <p class="lab"><label for="pace">Your pace per km (minutes:seconds)</label></p>
+  <input id="pace" value="6:00" inputmode="numeric">
+  <div class="btns" style="margin-top:18px"><button id="setX" type="button" class="main2">Done</button></div>
+</div></div>
 <div class="panel">
   <div class="sheetTop" id="routesTop"><button id="back" type="button" class="ghost">‹ Change</button><b id="sumLine"></b></div>
   <section id="planS">
@@ -123,22 +139,12 @@ body[data-step=routes] #status{margin-top:0}
     <button id="qgo" type="submit">Search</button>
   </form>
   <div id="places" role="listbox" aria-label="Places found"></div>
-  <div class="row">
-    <div class="seg" role="group" aria-label="Route type"><button id="tLoop" aria-pressed="true">Loop</button><button id="tOut" aria-pressed="false">Out &amp; back</button></div>
-    <label for="pace" style="margin-left:auto">Pace /km</label><input id="pace" value="6:00" inputmode="numeric" aria-label="Pace in minutes per km">
-  </div>
-  <div class="row">
-    <label id="prefL">Prefer</label>
-    <div class="seg" id="pref" role="group" aria-labelledby="prefL"><button data-p="parks">Parks &amp; paths</button><button data-p="streets">Streets</button><button data-p="any">Any way</button></div>
-  </div>
-  <div class="row">
-    <label id="byL">Choose by</label>
-    <div class="seg" id="by" role="group" aria-labelledby="byL"><button data-b="km">Distance</button><button data-b="time">Time</button></div>
-  </div>
+  <button id="setOpen" type="button" aria-label="Settings"><span aria-hidden="true">⚙</span> <span id="setLine">Loop · Parks &amp; paths · 6:00 /km</span></button>
+  <div class="seg" id="by" role="group" aria-label="Choose by"><button data-b="km">Distance</button><button data-b="time">Time</button></div>
   <div id="dists" class="dists" role="group" aria-label="Distance"></div>
   <button id="find" type="button">Find routes</button>
   </section>
-  <p id="status" role="status">Pick a distance or a time, then Find routes. Tap the map to start somewhere else.</p>
+  <p id="status" role="status">Tip: tap the map to start somewhere else.</p>
   <section id="routesS">
   <div id="list"></div>
   <button id="go" hidden>Start run</button>
@@ -428,11 +434,13 @@ $('dists').onclick=e=>{const b=e.target.closest('button');if(!b)return;
 $('by').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.b===by)return;by=b.dataset.b;store.set('by',by);renderDists();
   run++;clearRoutes();refresh();};
 $('again').onclick=()=>find(true);
-$('pace').onchange=()=>{store.set('pace',$('pace').value);if(by==='time')refresh();else if(results.length)draw();};
+$('pace').onchange=()=>{store.set('pace',$('pace').value);syncSet();if(by==='time')refresh();else if(results.length)draw();};
 let pref=store.get('pref','parks');
-function setPref(p){pref=p;store.set('pref',p);for(const b of $('pref').children) b.setAttribute('aria-pressed',String(b.dataset.p===p));}
+function setPref(p){pref=p;store.set('pref',p);for(const b of $('pref').children) b.setAttribute('aria-pressed',String(b.dataset.p===p));syncSet();}
+function syncSet(){$('setLine').textContent=`${type==='loop'?'Loop':'Out & back'} · ${{parks:'Parks & paths',streets:'Streets',any:'Any way'}[pref]||''} · ${$('pace').value.trim()} /km`;}
+$('setOpen').onclick=()=>{$('setbox').hidden=false;};$('setX').onclick=()=>{$('pace').blur();$('setbox').hidden=true;syncSet();};
 $('pref').onclick=e=>{const b=e.target.closest('button');if(!b)return;setPref(b.dataset.p);refresh();};
-function setType(t){type=t;store.set('type',t);$('tLoop').setAttribute('aria-pressed',t==='loop');$('tOut').setAttribute('aria-pressed',t==='out');}
+function setType(t){type=t;store.set('type',t);$('tLoop').setAttribute('aria-pressed',t==='loop');$('tOut').setAttribute('aria-pressed',t==='out');if(typeof pref!=='undefined')syncSet();}
 $('tLoop').onclick=()=>{setType('loop');refresh();};$('tOut').onclick=()=>{setType('out');refresh();};
 setType(type);setPref(pref);renderDists();
 
