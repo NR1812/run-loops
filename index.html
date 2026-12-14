@@ -275,7 +275,10 @@ async function find(fresh){
   else $('status').textContent='No routes found here. Try another distance or start.';
 }
 function fit(){if(lines.length)map.fitBounds(L.featureGroup(lines).getBounds(),{padding:[30,30]});}
-function done(){$('again').hidden=false;$('status').textContent=`${results.length} routes of about ${km} km`+(pref!=='any'&&prefFailed?' (your preference could not be applied, so these are the most direct ways)':'')+'. Tap one to focus it.';}
+function done(){$('again').hidden=false;
+  const off=results.some(r=>r&&Math.abs(r.km-km)/km>0.2);
+  $('status').textContent=`${results.length} routes of about ${km} km`+(pref!=='any'&&prefFailed?' (your preference could not be applied, so these are the most direct ways)':'')+'. Tap one to focus it.'
+    +(off?(pref==='any'?' Some run longer or shorter here.':' Few good ways here, so some run longer or shorter. Any way gets closer to the distance.'):'');}
 
 locate();
 }
